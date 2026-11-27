@@ -239,6 +239,7 @@ body.overview .row-label{font-size:14px}
       <label>得獎者姓名（選填）</label>
       <input id="f-name" type="text" placeholder="例：王小明" maxlength="40">
     </div>
+    <div class="field"><label for="f-order">頒獎順序（選填）</label><input id="f-order" type="number" min="1" max="9999" step="1" placeholder="例：1"></div>
     <div id="hint">選擇典禮日期（可選<b>未來日期</b>提前預約），座位圖會自動切換到該場次。填好處室與資料後，點選空位或從空位<b>拖曳框選</b>即可預約（手機／平板請逐一點選）；<b>直接拖曳已預約座位</b>可換位置；從<b>空白處</b>（走道、座位圖邊緣）拖曳可選取多個已預約座位，再整批移動或刪除。</div>
   </div>
 
@@ -295,6 +296,7 @@ body.overview .row-label{font-size:14px}
       <label>得獎者姓名</label>
       <input id="edit-name" type="text" maxlength="40" placeholder="例：王小明">
     </div>
+    <div class="field" style="margin-top:10px"><label for="edit-order">頒獎順序（選填）</label><input id="edit-order" type="number" min="1" max="9999" step="1" placeholder="例：1" style="width:100%"></div>
   </div>
   <div class="modal-btns" style="margin-top:16px">
     <button onclick="closeRelease()">關閉</button>
@@ -487,6 +489,12 @@ function normalizeData(raw) {
   return raw;
 }
 
+function orderLabel(order) { return order ? '第 ' + order + ' 順序' : '未設定順序'; }
+function readOrder(id) {
+  const value = document.getElementById(id).value.trim();
+  if (value && (!/^[1-9]\d{0,3}$/.test(value))) { showToast('頒獎順序請填 1～9999 的整數'); return null; }
+  return value;
+}
 function findStudentAwards(studentName) {
   if (!studentName) return [];
   const awards = [];
@@ -494,7 +502,7 @@ function findStudentAwards(studentName) {
     Object.keys(allData[date]).forEach(key => {
       const d = allData[date][key];
       if (d && d.name === studentName) {
-        awards.push({ date: date, key: key, award: d.award, dept: d.dept });
+        awards.push({ date: date, key: key, award: d.award, dept: d.dept, order: d.order });
       }
     });
   });
@@ -956,10 +964,12 @@ function renderSeat(key) {
       const n = document.createElement('div');
       n.className = 'seat-name';
       n.style.color = m.tx;
-      n.textContent = d.name;
+      const matches = findStudentAwards(d.name).filter(x => x.date === currentDate);
+      n.textContent = (matches.length > 1 ? '⚠ ' : '') + d.name;
+      if (matches.length > 1) n.style.fontWeight = '700';
       el.appendChild(n);
     }
-    el.title = m.label + (d.award ? '｜' + d.award : '') + (d.name ? '｜' + d.name : '');
+    el.title = m.label + (d.award ? '｜' + d.award : '') + (d.name ? '｜' + d.name : '') + '｜' + orderLabel(d.order) + (d.name && findStudentAwards(d.name).filter(x => x.date === currentDate).length > 1 ? '｜同名重複得獎' : '');
   } else {
     el.style.background = '';
     el.style.borderColor = '';
@@ -1293,6 +1303,9 @@ function showModal(mode) {
     const lines = ['<b>日期：</b>' + currentDate, '<b>處室：</b>' + m.label];
     if (classNo) lines.push('<b>班級：</b>' + escapeHtml(classNo));
     if (award) lines.push('<b>獎項：</b>' + escapeHtml(award));
+    const order = readOrder('f-order');
+    if (order === null) return;
+    if (order) lines.push('<b>頒獎順序：</b>' + escapeHtml(order));
     if (name) lines.push('<b>姓名：</b>' + escapeHtml(name));
     lines.push('<b>共選取：</b>' + pendingSeats.length + ' 個座位');
 
@@ -1301,7 +1314,7 @@ function showModal(mode) {
       if (existing.length > 0) {
         lines.push('<br><b style="color:#C0392B">⚠ 注意：此學生已獲其他獎項：</b>');
         existing.forEach(e => {
-          lines.push('<span style="color:#C0392B;font-size:12.5px">- ' + escapeHtml(e.date + ' ' + DEPT_META[e.dept].label + ' ' + (e.award || '無獎項名稱')) + '</span>');
+          lines.push('<span style="color:#C0392B;font-size:12.5px">- ' + escapeHtml(e.date + ' ' + DEPT_META[e.dept].label + ' ' + (e.award || '無獎項名稱') + '（' + orderLabel(e.order) + '）') + '</span>');
         });
       }
     }
@@ -1331,7 +1344,9 @@ function confirmBook() {
   const award = document.getElementById('f-award').value.trim();
   const name = document.getElementById('f-name').value.trim();
   const updates = {}; let conflict = 0;
-  pendingSeats.forEach(k => { if (seats[k]) { conflict++; } else { updates[k] = { dept: currentDept, classNo: classNo, award: award, name: name }; } });
+  const order = readOrder('f-order');
+  if (order === null) return;
+  pendingSeats.forEach(k => { if (seats[k]) { conflict++; } else { updates[k] = { dept: currentDept, classNo: classNo, award: award, name: name, ...(order ? { order: order } : {}) }; } });
   const n = Object.keys(updates).length;
   closeModal();
   if (!n) { showToast(conflict ? '所選座位都已被預約' : '未選取座位'); return; }
@@ -1375,16 +1390,26 @@ function showRelease(key) {
   if (own) {
     document.getElementById('release-title').textContent = '編輯座位 — ' + m.label;
     document.getElementById('edit-class').value = d.classNo || '';
+    document.getElementById('edit-order').value = d.order || '';
     document.getElementById('edit-award').value = d.award || '';
     document.getElementById('edit-name').value = d.name || '';
     edit.style.display = '';
   } else {
     document.getElementById('release-title').textContent = '座位資料 — ' + m.label;
     if (d.classNo) info += '<br>班級：' + escapeHtml(d.classNo);
+    info += '<br>頒獎順序：' + escapeHtml(orderLabel(d.order));
     if (d.award) info += '<br>獎項：' + escapeHtml(d.award);
     if (d.name) info += '<br>姓名：' + escapeHtml(d.name);
     info += '<br><span style="color:#C0392B">此座位屬於其他處室，僅供查看</span>';
     edit.style.display = 'none';
+  }
+  const duplicates = d.name ? findStudentAwards(d.name).filter(x => x.date === currentDate) : [];
+  if (duplicates.length > 1) {
+    info += '<br><b style="color:#C0392B">⚠ 同名學生有多筆得獎（請確認是否為同一人）：</b>';
+    duplicates.forEach(x => {
+      const parts = x.key.split('-').map(Number);
+      info += '<br>' + escapeHtml(DEPT_META[x.dept].label + '｜' + (x.award || '未填獎項') + '｜' + orderLabel(x.order) + '｜第 ' + (parts[0] + 1) + ' 排 ' + ZONE_NAMES[parts[1]] + '區 ' + (parts[2] + 1) + ' 號');
+    });
   }
   document.getElementById('release-info').innerHTML = info;
   document.getElementById('btn-release-del').style.display = own ? '' : 'none';
@@ -1412,30 +1437,32 @@ function saveSeatEdit() {
   const classNo = document.getElementById('edit-class').value.trim();
   const award = document.getElementById('edit-award').value.trim();
   const name = document.getElementById('edit-name').value.trim();
-  
+
+  const order = readOrder('edit-order');
+  if (order === null) return;
   if (name && name !== d.name) {
     const existing = findStudentAwards(name);
     if (existing.length > 0) {
-      const msg = '注意：學生「' + name + '」已獲得其他獎項：\n' + 
-                  existing.map(e => e.date + ' ' + DEPT_META[e.dept].label + ' ' + (e.award || '無獎項')).join('\n') + 
+      const msg = '注意：學生「' + name + '」已獲得其他獎項：\n' +
+                  existing.map(e => e.date + ' ' + DEPT_META[e.dept].label + ' ' + (e.award || '無獎項') + '（' + orderLabel(e.order) + '）').join('\n') +
                   '\n\n確定要儲存變更嗎？';
       if (!confirm(msg)) return;
     }
   }
 
   closeRelease();
-  persist(currentDate, { [k]: { dept: d.dept, classNo: classNo, award: award, name: name } }, '已更新座位內容', '編輯座位內容');
+  persist(currentDate, { [k]: { dept: d.dept, classNo: classNo, award: award, name: name, ...(order ? { order: order } : {}) } }, '已更新座位內容', '編輯座位內容');
 }
 
 /* ---------- 匯出 ---------- */
 function exportCSV() {
-  const rows = [['日期', '排', '區', '座號', '處室', '班級', '獎項', '姓名']];
+  const rows = [['日期', '排', '區', '座號', '處室', '班級', '獎項', '姓名', '頒獎順序']];
   for (let r = 0; r < ROWS; r++) ZONES.forEach((cnt, z) => {
     for (let s = 0; s < cnt; s++) {
       const k = seatKey(r, z, s);
       if (seats[k]) {
         const d = seats[k];
-        rows.push([currentDate, r + 1, ZONE_NAMES[z], s + 1, DEPT_META[d.dept].label, d.classNo || '', d.award || '', d.name || '']);
+        rows.push([currentDate, r + 1, ZONE_NAMES[z], s + 1, DEPT_META[d.dept].label, d.classNo || '', d.award || '', d.name || '', d.order || '']);
       }
     }
   });
@@ -1476,13 +1503,13 @@ function closeImport() {
 function downloadTemplate() {
   loadXLSX(() => {
     const rows = [
-      ['日期', '排', '區', '座號', '處室', '班級', '獎項', '姓名'],
+      ['日期', '排', '區', '座號', '處室', '班級', '獎項', '姓名', '頒獎順序'],
       [currentDate, 1, '中', 1, '教務處', '101', '閱讀楷模一年級', '王小明'],
       [currentDate, 1, '中', 2, '教務處', '102', '閱讀楷模二年級', ''],
       ['', 2, '左', 1, '學務處', '', '', ''],
     ];
     const ws = XLSX.utils.aoa_to_sheet(rows);
-    ws['!cols'] = [{ wch: 12 }, { wch: 6 }, { wch: 6 }, { wch: 6 }, { wch: 10 }, { wch: 10 }, { wch: 20 }, { wch: 12 }];
+    ws['!cols'] = [{ wch: 12 }, { wch: 6 }, { wch: 6 }, { wch: 6 }, { wch: 10 }, { wch: 10 }, { wch: 20 }, { wch: 12 }, { wch: 12 }];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, '座位名單');
     XLSX.writeFile(wb, '頒獎座位匯入模板.xlsx');
@@ -1530,7 +1557,7 @@ function handleImportFile(input) {
 }
 
 function sameSeat(a, b) {
-  return !!a && !!b && a.dept === b.dept && (a.classNo || '') === (b.classNo || '') && (a.award || '') === (b.award || '') && (a.name || '') === (b.name || '');
+  return !!a && !!b && a.dept === b.dept && (a.classNo || '') === (b.classNo || '') && (a.award || '') === (b.award || '') && (a.name || '') === (b.name || '') && (a.order || '') === (b.order || '');
 }
 
 function parseImportRows(rows) {
@@ -1549,6 +1576,9 @@ function parseImportRows(rows) {
     const classNo = get(['班級', '班級座號']).slice(0, 20);
     const award = get(['獎項', '獎項名稱']).slice(0, 40);   // 與編輯視窗、安全規則一致（40 字）
     const name = get(['姓名', '得獎者姓名']).slice(0, 40);
+    const hasOrder = Object.prototype.hasOwnProperty.call(row, '頒獎順序');
+    const order = get(['頒獎順序']);
+    if (order && !/^[1-9]\d{0,3}$/.test(order)) { errors.push('第 ' + line + ' 列：頒獎順序須為 1～9999 的整數'); return; }
 
     if (!rRow && !rZone && !rSeat && !rDept) return;
 
@@ -1583,6 +1613,8 @@ function parseImportRows(rows) {
       return;
     }
     const newData = { dept: dept, classNo: classNo, award: award, name: name };
+    const savedOrder = hasOrder ? order : (existing && existing.order);
+    if (savedOrder) newData.order = savedOrder;
     if (existing && sameSeat(existing, newData)) { sameCount++; return; }   // 內容完全相同 → 略過，不需確認
     importQueue.push({ date: date, key: key, data: newData, label: date + ' 第' + r + '排 ' + rZone + s, overwrite: !!existing, old: existing || null });
   });
@@ -1608,7 +1640,7 @@ function parseImportRows(rows) {
     });
     const totalAwards = nameToCount[name] + existingNotOverwritten.length;
     if (totalAwards > 1) {
-      duplicateWarnings.push(escapeHtml(name) + ' (' + totalAwards + '個獎項)');
+      duplicateWarnings.push(escapeHtml(name) + ' (' + totalAwards + '個獎項；' + importQueue.filter(q => q.data.name === name).map(q => orderLabel(q.data.order)).concat(existingNotOverwritten.map(e => orderLabel(e.order))).join('、') + ')' );
     }
   });
 
@@ -1701,12 +1733,12 @@ function printSlips() {
       }
     });
   }
-  
+
   if (!slips.length) {
     showToast(DEPT_META[currentDept].label + ' 在 ' + currentDate + ' 沒有可列印的通知單（需有填姓名或獎項的座位）');
     return;
   }
-  
+
   pendingSlips = slips;
   document.getElementById('slips-scope').textContent = currentDate + ' · ' + DEPT_META[currentDept].label + '：請勾選需要的通知單';
   const list = document.getElementById('slips-list');
@@ -1720,7 +1752,7 @@ function printSlips() {
     checkbox.value = index;
     checkbox.addEventListener('change', updateSlipCount);
     const details = document.createElement('span');
-    details.textContent = '第 ' + item.r + ' 排 ' + item.z + '區 ' + item.s + ' 號｜' + (item.d.classNo || '未填班級') + '｜' + (item.d.name || '未填姓名') + '｜' + (item.d.award || '未填獎項');
+    details.textContent = '第 ' + item.r + ' 排 ' + item.z + '區 ' + item.s + ' 號｜' + (item.d.classNo || '未填班級') + '｜' + (item.d.name || '未填姓名') + '｜' + (item.d.award || '未填獎項') + '｜' + orderLabel(item.d.order);
     label.append(checkbox, details);
     list.appendChild(label);
   });
@@ -1756,7 +1788,7 @@ function printSelectedSlips() {
   html += '.s-footer { position: absolute; bottom: 8px; right: 12px; font-size: 11px; color: #999; }';
   html += '@media print { body { background: #fff; } .page { padding: 0; margin: 0 auto; box-shadow: none; border: none; width: auto; min-height: auto; } @page { size: A4; margin: 8mm; } }';
   html += '</style></head><body>';
-  
+
   for (let i = 0; i < slips.length; i += 8) {
     html += '<div class="page">';
     const pageSlips = slips.slice(i, i + 8);
@@ -1764,13 +1796,13 @@ function printSelectedSlips() {
       const classNo = item.d.classNo ? escapeHtml(item.d.classNo) : '（未填寫）';
       const name = item.d.name ? escapeHtml(item.d.name) : '（未填寫）';
       const award = item.d.award ? escapeHtml(item.d.award) : '（未填寫）';
-      
+
       html += '<div class="slip-wrap"><div class="slip">';
       html += '<div class="s-title">' + DEPT_META[currentDept].label + ' 頒獎通知單</div>';
       html += '<div class="s-row"><div class="s-lbl">日期：</div><div class="s-val">' + currentDate + '</div></div>';
       html += '<div class="s-row"><div class="s-lbl">班級：</div><div class="s-val">' + classNo + '</div></div>';
       html += '<div class="s-row"><div class="s-lbl">姓名：</div><div class="s-val">' + name + '</div></div>';
-      html += '<div class="s-row"><div class="s-lbl">獎項：</div><div class="s-val">' + award + '</div></div>';
+      html += '<div class="s-row"><div class="s-lbl">獎項：</div><div class="s-val">' + award + (item.d.order ? '（頒獎順序 ' + escapeHtml(item.d.order) + '）' : '') + '</div></div>';
       html += '<div class="s-row seat-row">座位：第 ' + item.r + ' 排 ' + item.z + '區 ' + item.s + ' 號</div>';
       html += '<div class="s-footer">請依此通知單上之座位入座</div>';
       html += '</div></div>';
@@ -1781,10 +1813,10 @@ function printSelectedSlips() {
     }
     html += '</div>';
   }
-  
+
   html += '<script>setTimeout(function(){ window.print(); }, 800);<\/script>';
   html += '</body></html>';
-  
+
   const win = window.open('', '_blank');
   if (!win) { showToast('列印視窗被瀏覽器封鎖，請允許此網站的彈出視窗後再列印'); return; }
   win.document.open();
