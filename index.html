@@ -78,7 +78,7 @@ main{max-width:1560px;margin:0 auto;padding:20px 24px 60px}
 .modal{background:var(--panel);border-radius:14px;padding:24px;width:min(540px,100%);max-height:85vh;overflow-y:auto;box-shadow:0 12px 40px rgba(0,0,0,.18)}
 .modal h2{font-size:17px;font-weight:700;margin-bottom:14px}
 .slip-list{max-height:45vh;overflow-y:auto;border:1px solid var(--line);border-radius:8px;margin:12px 0}.slip-choice{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line);font-size:14px;cursor:pointer}.slip-choice:last-child{border-bottom:0}.slip-choice input{width:18px;height:18px;flex-shrink:0}.slip-choice span{overflow-wrap:anywhere}.slip-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.slip-actions button{padding:5px 10px}.slip-count{margin-left:auto;font-size:13px;color:var(--muted)}
-#award-order-panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:14px}
+#award-order-panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-top:18px}
 #award-order-panel h2{font-size:16px;margin-bottom:4px}#award-order-panel p{font-size:13px;color:var(--muted);line-height:1.6}
 .award-order-row{display:flex;align-items:center;gap:10px;border-top:1px solid var(--line);padding:8px 0}.award-order-number{font-size:13px;font-weight:700;color:var(--sel);white-space:nowrap}.award-order-name{flex:1;font-size:14px;overflow-wrap:anywhere}.award-order-row button{border:1px solid var(--line);background:var(--panel);border-radius:7px;padding:6px 10px;cursor:pointer;font:inherit;font-size:13px}.award-order-row button:disabled{opacity:.35;cursor:default}
 #preview-grid{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:16px;padding:14px;background:var(--bg);border-radius:10px;max-height:200px;overflow-y:auto}
@@ -247,11 +247,6 @@ body.overview .row-label{font-size:14px}
     <div id="hint">選擇典禮日期（可選<b>未來日期</b>提前預約），座位圖會自動切換到該場次。填好處室與資料後，點選空位或從空位<b>拖曳框選</b>即可預約（手機／平板請逐一點選）；<b>直接拖曳已預約座位</b>可換位置；從<b>空白處</b>（走道、座位圖邊緣）拖曳可選取多個已預約座位，再整批移動或刪除。</div>
   </div>
 
-  <section id="award-order-panel" aria-labelledby="award-order-title">
-    <h2 id="award-order-title">獎項與頒獎順序</h2>
-    <p>顯示目前日期各處室的獎項，相同獎項名稱（不論等第）合併。使用上下按鈕調整順序，結果會同步給所有同仁。原有的個別得獎順序仍會保留。</p>
-    <div id="award-order-list" aria-live="polite"></div>
-  </section>
   <div id="overview-info"></div>
   <button id="overview-exit" onclick="toggleOverview()">返回編輯</button>
   <div id="stage">講台</div>
@@ -277,6 +272,11 @@ body.overview .row-label{font-size:14px}
     <span>幼兒園：<b id="st-kin">0</b></span>
     <span>合計：<b id="st-total">0</b> / <span id="st-cap">225</span> 席</span>
   </div>
+  <section id="award-order-panel" aria-labelledby="award-order-title">
+    <h2 id="award-order-title">獎項與頒獎順序</h2>
+    <p>顯示目前日期各處室的獎項，相同獎項名稱（不論等第）合併。使用上下按鈕調整順序，結果會同步給所有同仁。原有的個別得獎順序仍會保留。</p>
+    <div id="award-order-list" aria-live="polite"></div>
+  </section>
 </main>
 
 <div class="overlay" id="overlay"><div class="modal">
