@@ -81,6 +81,7 @@ main{max-width:1560px;margin:0 auto;padding:20px 24px 60px}
 #award-order-panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-top:18px}
 #award-order-panel h2{font-size:16px;margin-bottom:4px}#award-order-panel p{font-size:13px;color:var(--muted);line-height:1.6}
 .award-order-row{display:flex;align-items:center;gap:10px;border-top:1px solid var(--line);padding:8px 0}.award-order-number{font-size:13px;font-weight:700;color:var(--sel);white-space:nowrap}.award-order-name{flex:1;font-size:14px;overflow-wrap:anywhere}.award-order-row button{border:1px solid var(--line);background:var(--panel);border-radius:7px;padding:6px 10px;cursor:pointer;font:inherit;font-size:13px}.award-order-row button:disabled{opacity:.35;cursor:default}
+.award-drag-handle{touch-action:none;cursor:grab;font-size:21px;color:var(--muted);padding:6px;line-height:1;border-radius:5px;user-select:none}.award-drag-handle:active{cursor:grabbing}.award-drag-handle[aria-disabled="true"]{opacity:.35;cursor:default}.award-order-row.drag-source{opacity:.45}.award-order-row.drop-before{box-shadow:inset 0 3px var(--sel)}.award-order-row.drop-after{box-shadow:inset 0 -3px var(--sel)}
 #preview-grid{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:16px;padding:14px;background:var(--bg);border-radius:10px;max-height:200px;overflow-y:auto}
 .prev-seat{width:58px;height:50px;border-radius:7px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:500;border:1.5px solid}
 .prev-seat span:first-child{font-size:12px;font-weight:700}
@@ -274,7 +275,7 @@ body.overview .row-label{font-size:14px}
   </div>
   <section id="award-order-panel" aria-labelledby="award-order-title">
     <h2 id="award-order-title">獎項與頒獎順序</h2>
-    <p>顯示目前日期各處室的獎項，相同獎項名稱（不論等第）合併。使用上下按鈕調整順序，結果會同步給所有同仁。原有的個別得獎順序仍會保留。</p>
+    <p>顯示目前日期各處室的獎項，相同獎項名稱（不論等第）合併。拖曳左側把手，或使用上下按鈕調整順序，結果會同步給所有同仁。原有的個別得獎順序仍會保留。</p>
     <div id="award-order-list" aria-live="polite"></div>
   </section>
 </main>
@@ -528,9 +529,14 @@ function renderAwardOrder() {
   if (!names.length) { list.textContent = '此日期尚無已填寫的獎項。'; return; }
   names.forEach((name, i) => {
     const row = document.createElement('div'); row.className = 'award-order-row';
+    row.dataset.awardName = name;
+    const handle = document.createElement('span'); handle.className = 'award-drag-handle'; handle.textContent = '⠿';
+    handle.title = '拖曳調整順序'; handle.setAttribute('aria-label', '拖曳調整 ' + name + ' 的順序');
+    handle.setAttribute('aria-disabled', String(awardOrderSaving || !canWrite()));
+    handle.addEventListener('pointerdown', e => startAwardDrag(e, name));
     const num = document.createElement('span'); num.className = 'award-order-number'; num.textContent = '第 ' + (i + 1) + ' 項';
     const label = document.createElement('span'); label.className = 'award-order-name'; label.textContent = name;
-    row.append(num, label);
+    row.append(handle, num, label);
     [[-1, '上移'], [1, '下移']].forEach(([direction, text]) => {
       const button = document.createElement('button'); button.type = 'button'; button.textContent = text;
       button.setAttribute('aria-label', text + ' ' + name); button.disabled = awardOrderSaving || !canWrite() || i + direction < 0 || i + direction >= names.length;
@@ -549,6 +555,9 @@ function moveAward(name, direction) {
     [names[index], names[target]] = [names[target], names[index]];
     return names;
   };
+  saveAwardReorder(date, reorder);
+}
+function saveAwardReorder(date, reorder) {
   if (awardOrderRef) {
     awardOrderSaving = true; renderAwardOrder();
     awardOrderRef.child(date).transaction(value => {
@@ -565,6 +574,63 @@ function moveAward(name, direction) {
     try { localStorage.setItem(LS_AWARD_ORDER, JSON.stringify(awardOrders)); } catch (e) { showToast('無法儲存獎項順序'); }
     renderAll();
   }
+}
+let awardDrag = null;
+function clearAwardDrag() {
+  document.querySelectorAll('.award-order-row').forEach(row => row.classList.remove('drag-source', 'drop-before', 'drop-after'));
+  awardDrag = null;
+}
+function startAwardDrag(event, name) {
+  if (event.button !== 0 || !canWrite() || !awardOrderReady || awardOrderSaving) return;
+  event.preventDefault();
+  const handle = event.currentTarget;
+  awardDrag = { name: name, date: currentDate, pointerId: event.pointerId, target: null, after: false };
+  handle.setPointerCapture(event.pointerId);
+  handle.closest('.award-order-row').classList.add('drag-source');
+  handle.addEventListener('pointermove', updateAwardDrag);
+  handle.addEventListener('pointerup', finishAwardDrag);
+  handle.addEventListener('pointercancel', cancelAwardDrag);
+  handle.addEventListener('lostpointercapture', cancelAwardDrag);
+}
+function updateAwardDrag(event) {
+  if (!awardDrag || event.pointerId !== awardDrag.pointerId) return;
+  document.querySelectorAll('.award-order-row').forEach(row => row.classList.remove('drop-before', 'drop-after'));
+  const element = document.elementFromPoint(event.clientX, event.clientY);
+  const row = element && element.closest('.award-order-row');
+  if (row && row.closest('#award-order-list') && row.dataset.awardName !== awardDrag.name) {
+    const bounds = row.getBoundingClientRect();
+    awardDrag.target = row.dataset.awardName;
+    awardDrag.after = event.clientY >= bounds.top + bounds.height / 2;
+    row.classList.add(awardDrag.after ? 'drop-after' : 'drop-before');
+  } else { awardDrag.target = null; }
+  if (event.clientY < 50) window.scrollBy(0, -12);
+  else if (event.clientY > window.innerHeight - 50) window.scrollBy(0, 12);
+}
+function removeAwardDragListeners(handle) {
+  handle.removeEventListener('pointermove', updateAwardDrag);
+  handle.removeEventListener('pointerup', finishAwardDrag);
+  handle.removeEventListener('pointercancel', cancelAwardDrag);
+  handle.removeEventListener('lostpointercapture', cancelAwardDrag);
+}
+function cancelAwardDrag(event) {
+  removeAwardDragListeners(event.currentTarget);
+  clearAwardDrag();
+}
+function finishAwardDrag(event) {
+  if (!awardDrag || event.pointerId !== awardDrag.pointerId) return;
+  const drag = awardDrag;
+  removeAwardDragListeners(event.currentTarget);
+  clearAwardDrag();
+  if (!drag.target || drag.date !== currentDate || !canWrite() || awardOrderSaving) return;
+  saveAwardReorder(drag.date, saved => {
+    const names = orderedAwardNames(drag.date, saved);
+    const from = names.indexOf(drag.name), target = names.indexOf(drag.target);
+    if (from < 0 || target < 0) return null;
+    names.splice(from, 1);
+    const index = names.indexOf(drag.target) + (drag.after ? 1 : 0);
+    names.splice(index, 0, drag.name);
+    return names;
+  });
 }
 function findStudentAwards(studentName) {
   if (!studentName) return [];
