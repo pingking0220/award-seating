@@ -244,7 +244,7 @@ body.overview .row-label{font-size:14px}
       <label>得獎者姓名（選填）</label>
       <input id="f-name" type="text" placeholder="例：王小明" maxlength="40">
     </div>
-    <div class="field"><label for="f-order">頒獎順序（選填）</label><input id="f-order" type="number" min="1" max="9999" step="1" placeholder="例：1"></div>
+    <div class="field"><label for="f-order">個別順序（選填）</label><input id="f-order" type="number" min="1" max="9999" step="1" placeholder="例：1"></div>
     <div id="hint">選擇典禮日期（可選<b>未來日期</b>提前預約），座位圖會自動切換到該場次。填好處室與資料後，點選空位或從空位<b>拖曳框選</b>即可預約（手機／平板請逐一點選）；<b>直接拖曳已預約座位</b>可換位置；從<b>空白處</b>（走道、座位圖邊緣）拖曳可選取多個已預約座位，再整批移動或刪除。</div>
   </div>
 
@@ -307,7 +307,8 @@ body.overview .row-label{font-size:14px}
       <label>得獎者姓名</label>
       <input id="edit-name" type="text" maxlength="40" placeholder="例：王小明">
     </div>
-    <div class="field" style="margin-top:10px"><label for="edit-order">頒獎順序（選填）</label><input id="edit-order" type="number" min="1" max="9999" step="1" placeholder="例：1" style="width:100%"></div>
+    <div class="field" style="margin-top:10px"><label for="edit-award-sequence">頒獎順序（依獎項自動帶入）</label><input id="edit-award-sequence" type="text" readonly style="width:100%"></div>
+    <div class="field" style="margin-top:10px"><label for="edit-order">個別順序（選填）</label><input id="edit-order" type="number" min="1" max="9999" step="1" placeholder="例：1" style="width:100%"></div>
   </div>
   <div class="modal-btns" style="margin-top:16px">
     <button onclick="closeRelease()">關閉</button>
@@ -1455,7 +1456,7 @@ function showModal(mode) {
     if (grade) lines.push('<b>等第：</b>' + escapeHtml(grade));
     const order = readOrder('f-order');
     if (order === null) return;
-    if (order) lines.push('<b>頒獎順序：</b>' + escapeHtml(order));
+    if (order) lines.push('<b>個別順序：</b>' + escapeHtml(order));
     if (name) lines.push('<b>姓名：</b>' + escapeHtml(name));
     lines.push('<b>共選取：</b>' + pendingSeats.length + ' 個座位');
 
@@ -1543,13 +1544,15 @@ function showRelease(key) {
     document.getElementById('edit-class').value = d.classNo || '';
     document.getElementById('edit-order').value = d.order || '';
     document.getElementById('edit-award').value = d.award || '';
+    updateEditAwardSequence();
     document.getElementById('edit-grade').value = d.grade || '';
     document.getElementById('edit-name').value = d.name || '';
     edit.style.display = '';
   } else {
     document.getElementById('release-title').textContent = '座位資料 — ' + m.label;
     if (d.classNo) info += '<br>班級：' + escapeHtml(d.classNo);
-    info += '<br>頒獎順序：' + escapeHtml(orderLabel(d.order));
+    info += '<br>頒獎順序：' + escapeHtml(awardOrderReady ? awardSequenceLabel(currentDate, d.award) : '載入中');
+    if (d.order) info += '<br>個別順序：' + escapeHtml(orderLabel(d.order));
     if (d.award) info += '<br>獎項：' + escapeHtml(d.award);
     if (d.grade) info += '<br>等第：' + escapeHtml(d.grade);
     if (d.name) info += '<br>姓名：' + escapeHtml(d.name);
@@ -1569,6 +1572,12 @@ function showRelease(key) {
   document.getElementById('btn-release-save').style.display = own ? '' : 'none';
   document.getElementById('release-overlay').classList.add('show');
 }
+
+function updateEditAwardSequence() {
+  const name = document.getElementById('edit-award').value.trim();
+  document.getElementById('edit-award-sequence').value = !awardOrderReady ? '載入中' : (!name ? '請先填寫獎項名稱' : awardSequenceLabel(currentDate, name));
+}
+document.getElementById('edit-award').addEventListener('input', updateEditAwardSequence);
 
 function closeRelease() {
   document.getElementById('release-overlay').classList.remove('show');
