@@ -126,6 +126,13 @@
         ".write": "auth != null && auth.token.email != null && auth.token.email_verified == true && auth.token.email.endsWith('@lsps.tp.edu.tw') && (root.child('roles').child(auth.token.email.toLowerCase().replace('.', ',')).val() == 'admin' || root.child('roles').child(auth.token.email.toLowerCase().replace('.', ',')).val() == 'edu' || root.child('roles').child(auth.token.email.toLowerCase().replace('.', ',')).val() == 'stu' || root.child('roles').child(auth.token.email.toLowerCase().replace('.', ',')).val() == 'cou' || root.child('roles').child(auth.token.email.toLowerCase().replace('.', ',')).val() == 'kin')",
         ".validate": "$date.matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/) && newData.isString() && newData.val().length <= 40000"
       }
+    },
+    "award_submission_date": {
+      ".read": "auth != null && auth.token.email != null && auth.token.email_verified == true && auth.token.email.endsWith('@lsps.tp.edu.tw')",
+      "$date": {
+        ".write": "auth != null && auth.token.email != null && auth.token.email_verified == true && auth.token.email.endsWith('@lsps.tp.edu.tw') && (root.child('roles').child(auth.token.email.toLowerCase().replace('.', ',')).val() == 'admin' || root.child('roles').child(auth.token.email.toLowerCase().replace('.', ',')).val() == 'edu' || root.child('roles').child(auth.token.email.toLowerCase().replace('.', ',')).val() == 'stu' || root.child('roles').child(auth.token.email.toLowerCase().replace('.', ',')).val() == 'cou' || root.child('roles').child(auth.token.email.toLowerCase().replace('.', ',')).val() == 'kin')",
+        ".validate": "$date.matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/) && newData.isString() && newData.val().matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/)"
+      }
     }
   }
 }

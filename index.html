@@ -240,6 +240,14 @@ body.name-only .student-name-label{display:inline;white-space:inherit;overflow:v
       <label>典禮日期（場次）<span id="date-badge"></span></label>
       <input id="f-date" type="date">
     </div>
+    <div class="field" id="submission-date-field">
+      <label for="f-submission-date">投稿朝會日期（本場次共用）</label>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+        <input id="f-submission-date" type="date" aria-describedby="submission-date-status" disabled>
+        <button id="btn-save-submission-date" class="tool-btn" type="button" onclick="saveSubmissionDate()" disabled>儲存日期</button>
+      </div>
+      <span id="submission-date-status" style="font-size:12px;color:var(--muted)">載入中…</span>
+    </div>
     <div class="field">
       <label>班級（選填）</label>
       <input id="f-class" type="text" placeholder="例：101" maxlength="20">
@@ -474,6 +482,7 @@ const DEPT_META = {
 const LS_KEY = 'award_seats_v2';
 const LS_KEY_OLD = 'award_seats_v1';
 const LS_AWARD_ORDER = 'award_order_v1';
+const LS_SUBMISSION_DATE = 'award_submission_date_v1';
 
 let allData = {};
 let seats = {};
@@ -487,7 +496,8 @@ let db = null;
 
 const SCHOOL_DOMAIN = 'lsps.tp.edu.tw';
 const ADMIN_LABEL = 'it@' + SCHOOL_DOMAIN;
-let auth = null, rolesRef = null, histRef = null, awardOrderRef = null;
+let auth = null, rolesRef = null, histRef = null, awardOrderRef = null, submissionDateRef = null;
+let submissionDates = {}, submissionDateReady = false, submissionDateDirty = false, submissionDateSaving = false;
 let awardOrders = {}, awardOrderReady = false, awardOrderSaving = false;
 let historyCache = {};
 let myRole = null, myEmail = '', myEmailKey = '';
@@ -714,6 +724,7 @@ function initCloud() {
     rolesRef = firebase.database().ref('roles');
     histRef = firebase.database().ref('history');
     awardOrderRef = firebase.database().ref('award_order');
+    submissionDateRef = firebase.database().ref('award_submission_date');
     auth.onAuthStateChanged(handleAuth, e => console.error(e));
   } catch (e) {
     console.error('Firebase 初始化失敗', e);
@@ -785,6 +796,12 @@ function attachSeats() {
   if (!db || seatsAttached) return;
   seatsAttached = true;
   awardOrderReady = false;
+  submissionDateReady = false;
+  submissionDateRef.on('value', snap => {
+    submissionDates = snap.val() || {};
+    submissionDateReady = true;
+    renderSubmissionDate();
+  }, err => { submissionDateReady = false; renderSubmissionDate(); showToast('讀取投稿日期失敗：' + (err.code || '')); });
   awardOrderRef.on('value', snap => {
     const raw = snap.val() || {}; awardOrders = {};
     Object.keys(raw).forEach(date => { try { const names = JSON.parse(raw[date]); if (Array.isArray(names)) awardOrders[date] = names; } catch (e) { console.error('獎項順序格式錯誤', e); } });
@@ -797,8 +814,9 @@ function attachSeats() {
   }, err => { console.error(err); showToast('讀取資料失敗：' + (err.code || '')); });
 }
 function detachSeats() {
-  if (db && seatsAttached) { db.off(); awardOrderRef.off(); seatsAttached = false; }
+  if (db && seatsAttached) { db.off(); awardOrderRef.off(); submissionDateRef.off(); seatsAttached = false; }
   awardOrders = {}; awardOrderReady = false;
+  submissionDates = {}; submissionDateReady = false; submissionDateDirty = false;
   allData = {}; seats = {};
 }
 
@@ -1047,6 +1065,8 @@ function doRestore(id) {
 function initStorage() {
   hideLoginGate();
   try { awardOrders = JSON.parse(localStorage.getItem(LS_AWARD_ORDER) || '{}'); } catch (e) { awardOrders = {}; }
+  try { submissionDates = JSON.parse(localStorage.getItem(LS_SUBMISSION_DATE) || '{}'); } catch (e) { submissionDates = {}; }
+  submissionDateReady = true;
   awardOrderReady = true;
   try {
     const v2 = localStorage.getItem(LS_KEY);
@@ -1074,9 +1094,44 @@ function setDept(d, force) {
   document.getElementById('dept-' + d).classList.add('active');
 }
 
+function renderSubmissionDate() {
+  const input = document.getElementById('f-submission-date');
+  const button = document.getElementById('btn-save-submission-date');
+  const status = document.getElementById('submission-date-status');
+  const saved = submissionDates[currentDate] || '';
+  if (!submissionDateDirty) input.value = saved;
+  input.disabled = !submissionDateReady || submissionDateSaving || !canWrite();
+  button.disabled = input.disabled || !submissionDateDirty;
+  status.textContent = !submissionDateReady ? '投稿日期載入中或無法讀取' :
+    submissionDateSaving ? '正在儲存…' :
+    (saved ? '已設定：' + saved : '尚未設定') + (submissionDateDirty ? '（有未儲存的變更）' : '') + '；此欄位僅記錄日期，不會自動投稿。';
+}
+function saveSubmissionDate() {
+  if (!submissionDateReady || submissionDateSaving || !submissionDateDirty || !canWrite()) return;
+  const seatDate = currentDate;
+  const value = document.getElementById('f-submission-date').value;
+  if (value && !/^\d{4}-\d{2}-\d{2}$/.test(value)) { showToast('請選擇有效的投稿日期'); return; }
+  if (submissionDateRef) {
+    submissionDateSaving = true; renderSubmissionDate();
+    submissionDateRef.child(seatDate).set(value || null).then(() => {
+      submissionDateSaving = false;
+      if (currentDate === seatDate) submissionDateDirty = false;
+      renderSubmissionDate(); showToast('投稿日期已儲存');
+    }).catch(err => { submissionDateSaving = false; renderSubmissionDate(); showToast('投稿日期儲存失敗：' + writeErrMsg(err)); });
+  } else {
+    const next = { ...submissionDates };
+    if (value) next[seatDate] = value; else delete next[seatDate];
+    try { localStorage.setItem(LS_SUBMISSION_DATE, JSON.stringify(next)); }
+    catch (e) { showToast('投稿日期儲存失敗'); return; }
+    submissionDates = next; submissionDateDirty = false; renderSubmissionDate(); showToast('投稿日期已儲存');
+  }
+}
+document.getElementById('f-submission-date').addEventListener('input', () => { submissionDateDirty = true; renderSubmissionDate(); });
+
 function setDate(d) {
   if (!d) return;
   currentDate = d;
+  submissionDateDirty = false;
   document.getElementById('f-date').value = d;
   seats = allData[d] || {};
   updateDateBadge();
@@ -1223,6 +1278,7 @@ function renderSeat(key) {
 }
 
 function renderAll() {
+  renderSubmissionDate();
   studentSeatSequence = buildStudentSeatSequence();
   renderAwardOrder();
   moveSel = moveSel.filter(k => canMoveSeat(k));
