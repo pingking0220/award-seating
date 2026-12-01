@@ -39,13 +39,11 @@ header h1 small{font-size:12px;font-weight:400;color:var(--muted);margin-left:10
 
 main{max-width:1560px;margin:0 auto;padding:20px 24px 60px}
 #fields{display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 18px;margin-bottom:14px}
-.date-fields{flex:0 0 100%;display:grid;grid-template-columns:minmax(0,220px) minmax(0,390px);gap:18px;padding-bottom:14px;border-bottom:1px solid var(--line);align-items:start}
+.date-fields{flex:0 0 100%;display:flex;align-items:flex-end;flex-wrap:wrap;gap:12px 20px;padding-bottom:14px;border-bottom:1px solid var(--line)}
 .date-fields .field{min-width:0}
 .date-fields .field input{width:100%;min-width:0;height:39px}
-.submission-date-controls{display:flex;align-items:center;gap:8px}
-.submission-date-controls input{flex:1}
-.submission-date-controls button{flex-shrink:0;height:39px;white-space:nowrap}
-#submission-date-status{font-size:12px;color:var(--muted);line-height:1.5;overflow-wrap:anywhere}
+.workbench-link{display:inline-flex;align-items:center;min-height:39px;color:var(--edu-tx);background:var(--edu-bg);border-color:var(--edu-bd);text-decoration:none}
+.workbench-note{font-size:12px;color:var(--muted);line-height:1.5;align-self:center}
 .field{display:flex;flex-direction:column;gap:5px}
 .field label{font-size:12px;color:var(--muted);letter-spacing:.08em}
 .field input{font-size:15px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);width:220px;font-family:inherit}
@@ -198,7 +196,9 @@ body.overview .row-label{font-size:14px}
   header{padding:12px 14px;gap:8px}
   main{padding:14px 10px 50px}
   .field input{width:150px}
-  .date-fields{grid-template-columns:minmax(0,1fr);gap:12px}
+  .date-fields{align-items:stretch;flex-direction:column;gap:10px}
+  .date-fields .field{max-width:220px}
+  .workbench-link{align-self:flex-start}
   .date-fields .field input{width:100%}
   .seat,.seat-gap{width:54px;height:76px}
   .seat-dept{font-size:10px;max-width:50px}
@@ -249,14 +249,8 @@ body.name-only .student-name-label{display:inline;white-space:inherit;overflow:v
         <label for="f-date">典禮日期（場次）<span id="date-badge"></span></label>
         <input id="f-date" type="date">
       </div>
-      <div class="field" id="submission-date-field">
-        <label for="f-submission-date">投稿朝會日期（本場次共用）</label>
-        <div class="submission-date-controls">
-          <input id="f-submission-date" type="date" aria-describedby="submission-date-status" disabled>
-          <button id="btn-save-submission-date" class="tool-btn" type="button" onclick="saveSubmissionDate()" disabled>儲存日期</button>
-        </div>
-        <span id="submission-date-status">載入中…</span>
-      </div>
+      <a id="workbench-link" class="tool-btn workbench-link" href="https://lixing-assembly-workbench.u9710511605046.chatgpt.site/" target="_blank" rel="noopener noreferrer">開啟兒童朝會簡報工作台 ↗</a>
+      <span class="workbench-note">開啟後會帶入上方典禮日期</span>
     </div>
     <div class="field">
       <label>班級（選填）</label>
@@ -492,7 +486,6 @@ const DEPT_META = {
 const LS_KEY = 'award_seats_v2';
 const LS_KEY_OLD = 'award_seats_v1';
 const LS_AWARD_ORDER = 'award_order_v1';
-const LS_SUBMISSION_DATE = 'award_submission_date_v1';
 
 let allData = {};
 let seats = {};
@@ -506,8 +499,8 @@ let db = null;
 
 const SCHOOL_DOMAIN = 'lsps.tp.edu.tw';
 const ADMIN_LABEL = 'it@' + SCHOOL_DOMAIN;
-let auth = null, rolesRef = null, histRef = null, awardOrderRef = null, submissionDateRef = null;
-let submissionDates = {}, submissionDateReady = false, submissionDateDirty = false, submissionDateSaving = false, bridgeSeatsReady = false;
+let auth = null, rolesRef = null, histRef = null, awardOrderRef = null;
+let bridgeSeatsReady = false;
 let awardOrders = {}, awardOrderReady = false, awardOrderSaving = false;
 let historyCache = {};
 let myRole = null, myEmail = '', myEmailKey = '';
@@ -734,7 +727,6 @@ function initCloud() {
     rolesRef = firebase.database().ref('roles');
     histRef = firebase.database().ref('history');
     awardOrderRef = firebase.database().ref('award_order');
-    submissionDateRef = firebase.database().ref('award_submission_date');
     auth.onAuthStateChanged(handleAuth, e => console.error(e));
   } catch (e) {
     console.error('Firebase 初始化失敗', e);
@@ -806,12 +798,6 @@ function attachSeats() {
   if (!db || seatsAttached) return;
   seatsAttached = true;
   awardOrderReady = false;
-  submissionDateReady = false;
-  submissionDateRef.on('value', snap => {
-    submissionDates = snap.val() || {};
-    submissionDateReady = true;
-    renderSubmissionDate();
-  }, err => { submissionDateReady = false; renderSubmissionDate(); showToast('讀取投稿日期失敗：' + (err.code || '')); });
   awardOrderRef.on('value', snap => {
     const raw = snap.val() || {}; awardOrders = {};
     Object.keys(raw).forEach(date => { try { const names = JSON.parse(raw[date]); if (Array.isArray(names)) awardOrders[date] = names; } catch (e) { console.error('獎項順序格式錯誤', e); } });
@@ -825,9 +811,8 @@ function attachSeats() {
   }, err => { console.error(err); showToast('讀取資料失敗：' + (err.code || '')); });
 }
 function detachSeats() {
-  if (db && seatsAttached) { db.off(); awardOrderRef.off(); submissionDateRef.off(); seatsAttached = false; }
+  if (db && seatsAttached) { db.off(); awardOrderRef.off(); seatsAttached = false; }
   awardOrders = {}; awardOrderReady = false; bridgeSeatsReady = false;
-  submissionDates = {}; submissionDateReady = false; submissionDateDirty = false;
   allData = {}; seats = {};
 }
 
@@ -1076,8 +1061,6 @@ function doRestore(id) {
 function initStorage() {
   hideLoginGate();
   try { awardOrders = JSON.parse(localStorage.getItem(LS_AWARD_ORDER) || '{}'); } catch (e) { awardOrders = {}; }
-  try { submissionDates = JSON.parse(localStorage.getItem(LS_SUBMISSION_DATE) || '{}'); } catch (e) { submissionDates = {}; }
-  submissionDateReady = true;
   awardOrderReady = true;
   try {
     const v2 = localStorage.getItem(LS_KEY);
@@ -1105,44 +1088,9 @@ function setDept(d, force) {
   document.getElementById('dept-' + d).classList.add('active');
 }
 
-function renderSubmissionDate() {
-  const input = document.getElementById('f-submission-date');
-  const button = document.getElementById('btn-save-submission-date');
-  const status = document.getElementById('submission-date-status');
-  const saved = submissionDates[currentDate] || '';
-  if (!submissionDateDirty) input.value = saved;
-  input.disabled = !submissionDateReady || submissionDateSaving || !canWrite();
-  button.disabled = input.disabled || !submissionDateDirty;
-  status.textContent = !submissionDateReady ? '投稿日期載入中或無法讀取' :
-    submissionDateSaving ? '正在儲存…' :
-    (saved ? '已設定：' + saved : '尚未設定') + (submissionDateDirty ? '（有未儲存的變更）' : '') + '；此欄位僅記錄日期，不會自動投稿。';
-}
-function saveSubmissionDate() {
-  if (!submissionDateReady || submissionDateSaving || !submissionDateDirty || !canWrite()) return;
-  const seatDate = currentDate;
-  const value = document.getElementById('f-submission-date').value;
-  if (value && !/^\d{4}-\d{2}-\d{2}$/.test(value)) { showToast('請選擇有效的投稿日期'); return; }
-  if (submissionDateRef) {
-    submissionDateSaving = true; renderSubmissionDate();
-    submissionDateRef.child(seatDate).set(value || null).then(() => {
-      submissionDateSaving = false;
-      if (currentDate === seatDate) submissionDateDirty = false;
-      renderSubmissionDate(); showToast('投稿日期已儲存');
-    }).catch(err => { submissionDateSaving = false; renderSubmissionDate(); showToast('投稿日期儲存失敗：' + writeErrMsg(err)); });
-  } else {
-    const next = { ...submissionDates };
-    if (value) next[seatDate] = value; else delete next[seatDate];
-    try { localStorage.setItem(LS_SUBMISSION_DATE, JSON.stringify(next)); }
-    catch (e) { showToast('投稿日期儲存失敗'); return; }
-    submissionDates = next; submissionDateDirty = false; renderSubmissionDate(); showToast('投稿日期已儲存');
-  }
-}
-document.getElementById('f-submission-date').addEventListener('input', () => { submissionDateDirty = true; renderSubmissionDate(); });
-
 function setDate(d) {
   if (!d) return;
   currentDate = d;
-  submissionDateDirty = false;
   document.getElementById('f-date').value = d;
   seats = allData[d] || {};
   updateDateBadge();
@@ -1150,6 +1098,7 @@ function setDate(d) {
 }
 
 function updateDateBadge() {
+  document.getElementById('workbench-link').href = ASSEMBLY_URL + '?seatDate=' + encodeURIComponent(currentDate);
   const b = document.getElementById('date-badge');
   const today = todayStr();
   if (currentDate === today) { b.textContent = '今日場次'; b.className = 'today'; }
@@ -1289,7 +1238,6 @@ function renderSeat(key) {
 }
 
 function renderAll() {
-  renderSubmissionDate();
   studentSeatSequence = buildStudentSeatSequence();
   renderAwardOrder();
   moveSel = moveSel.filter(k => canMoveSeat(k));
@@ -2266,6 +2214,7 @@ document.querySelectorAll('.overlay').forEach(o => {
 
 // Explicit cross-window handoff; no records are sent until the user confirms.
 const ASSEMBLY_ORIGIN = 'https://lixing-assembly-workbench.u9710511605046.chatgpt.site';
+const ASSEMBLY_URL = ASSEMBLY_ORIGIN + '/';
 let assemblyBridge = null;
 if (window.opener && new URLSearchParams(location.search).get('assemblyBridge') === '1') {
   const bar = document.createElement('div');
@@ -2277,13 +2226,14 @@ if (window.opener && new URLSearchParams(location.search).get('assemblyBridge') 
     if (event.origin !== ASSEMBLY_ORIGIN || event.source !== window.opener || !event.data) return;
     if (event.data.type === 'assembly-init' && typeof event.data.token === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(event.data.date)) {
       assemblyBridge = {token:event.data.token,date:event.data.date};
-      status.textContent = '工作台朝會日期：' + assemblyBridge.date + '。請登入並選擇座位日期後傳送。 '; button.disabled=false;
+      setDate(assemblyBridge.date);
+      status.textContent = '工作台朝會日期：' + assemblyBridge.date + '。請登入並確認座位名單後傳送。 '; button.disabled=false;
     }
     if (event.data.type === 'assembly-received' && event.data.token === assemblyBridge?.token) status.textContent = '名單已送至工作台，請回工作台核對。 ';
   });
   button.onclick = () => {
-    if (!assemblyBridge || !myEmail || !bridgeSeatsReady || !awardOrderReady || !submissionDateReady) { showToast('請先登入並等待資料載入完成'); return; }
-    if (submissionDates[currentDate] !== assemblyBridge.date) { showToast('座位表設定的投稿日期須與工作台朝會日期相同，請先儲存'); return; }
+    if (!assemblyBridge || !myEmail || !bridgeSeatsReady || !awardOrderReady) { showToast('請先登入並等待資料載入完成'); return; }
+    if (currentDate !== assemblyBridge.date) { showToast('典禮日期須與工作台朝會日期相同，請先選擇相同日期'); return; }
     const groups=[]; let skipped=0;
     orderedAwardNames(currentDate, awardOrders[currentDate]).forEach(name => {
       awardGroupData(name).forEach((group,index) => {
