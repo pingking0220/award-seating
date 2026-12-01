@@ -224,6 +224,7 @@ body.name-only .student-name-label{display:inline;white-space:inherit;overflow:v
   <button class="tool-btn write-tool" onclick="showHistory()">復原</button>
   <button class="tool-btn" onclick="exportCSV()">匯出 CSV</button>
   <button class="tool-btn" onclick="printSlips()">列印通知單</button>
+  <button class="tool-btn" onclick="printClassSeatList()">列印班級座位清單</button>
   <button class="tool-btn" onclick="window.print()">列印場地圖</button>
   <button class="tool-btn" id="btn-name-mode" aria-pressed="false" onclick="toggleNameMode()">姓名模式</button>
   <button class="tool-btn" id="btn-overview" onclick="toggleOverview()">總覽模式</button>
@@ -1951,6 +1952,43 @@ function applyImport() {
     closeImport();
     showToast('已匯入 ' + n + ' 筆（' + Object.keys(dates).sort().join('、') + '）');
   }
+}
+
+/* ---------- 依班級列印學生座位 ---------- */
+function printClassSeatList() {
+  if (!awardOrderReady) { showToast('獎項順序載入中，請稍後再試'); return; }
+  const sequence = buildStudentSeatSequence();
+  const rows = [];
+  Object.keys(seats).forEach(key => {
+    const data = seats[key];
+    if (!data || !data.name || !data.name.trim() || REMOVED_SEATS.has(key)) return;
+    const [r, z, s] = key.split('-').map(Number);
+    rows.push({ key, data, location: formatSeat(r, z, s), position: sequence[key] || null, r, z, s });
+  });
+  if (!rows.length) { showToast(currentDate + ' 沒有可列印的學生座位資料'); return; }
+  const collator = new Intl.Collator('zh-Hant', { numeric: true, sensitivity: 'base' });
+  function compareMissingLast(a, b) {
+    a = (a || '').trim(); b = (b || '').trim();
+    if (!a || !b) return a ? -1 : b ? 1 : 0;
+    return collator.compare(a, b);
+  }
+  rows.sort((a, b) => compareMissingLast(a.data.classNo, b.data.classNo) ||
+    compareMissingLast(a.data.name, b.data.name) ||
+    ((a.position || Infinity) - (b.position || Infinity)) ||
+    a.r - b.r || a.z - b.z || a.s - b.s);
+  let html = '<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="UTF-8"><title>班級座位清單</title>';
+  html += '<style>body{font-family:"Noto Sans TC",system-ui,sans-serif;color:#222;margin:15mm}h1{text-align:center;font-size:20px;margin:0 0 8px}.meta{text-align:center;margin-bottom:12px;font-size:13px}table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px}th,td{border:1px solid #777;padding:6px 5px;text-align:left;overflow-wrap:anywhere}th{background:#eee}thead{display:table-header-group}tr{break-inside:avoid;page-break-inside:avoid}.seat{white-space:nowrap;font-weight:700}.seq{text-align:center}@page{size:A4;margin:12mm}@media print{body{margin:0}th{background:#eee;print-color-adjust:exact;-webkit-print-color-adjust:exact}}</style></head><body>';
+  html += '<h1>頒獎典禮班級座位清單</h1><div class="meta">日期：' + escapeHtml(currentDate) + '　｜　全部處室　｜　共 ' + rows.length + ' 筆座位</div>';
+  html += '<table><colgroup><col style="width:11%"><col style="width:15%"><col style="width:15%"><col style="width:11%"><col style="width:34%"><col style="width:14%"></colgroup><thead><tr><th>班級</th><th>姓名</th><th>座位</th><th>入座順序</th><th>獎項／等第</th><th>處室</th></tr></thead><tbody>';
+  rows.forEach(item => {
+    const d = item.data;
+    const award = (d.award || '') + (d.grade ? '・' + d.grade : '');
+    html += '<tr><td>' + escapeHtml(d.classNo || '未填班級') + '</td><td>' + escapeHtml(d.name) + '</td><td class="seat">' + escapeHtml(item.location) + '</td><td class="seq">' + (item.position || '—') + '</td><td>' + escapeHtml(award || '—') + '</td><td>' + escapeHtml(DEPT_META[d.dept].label) + '</td></tr>';
+  });
+  html += '</tbody></table><script>setTimeout(function(){ window.print(); }, 500);<\/script></body></html>';
+  const win = window.open('', '_blank');
+  if (!win) { showToast('列印視窗被瀏覽器封鎖，請允許此網站的彈出視窗後再列印'); return; }
+  win.document.open(); win.document.write(html); win.document.close();
 }
 
 /* ---------- 列印通知單 ---------- */
