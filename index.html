@@ -497,7 +497,7 @@ let db = null;
 const SCHOOL_DOMAIN = 'lsps.tp.edu.tw';
 const ADMIN_LABEL = 'it@' + SCHOOL_DOMAIN;
 let auth = null, rolesRef = null, histRef = null, awardOrderRef = null, submissionDateRef = null;
-let submissionDates = {}, submissionDateReady = false, submissionDateDirty = false, submissionDateSaving = false;
+let submissionDates = {}, submissionDateReady = false, submissionDateDirty = false, submissionDateSaving = false, bridgeSeatsReady = false;
 let awardOrders = {}, awardOrderReady = false, awardOrderSaving = false;
 let historyCache = {};
 let myRole = null, myEmail = '', myEmailKey = '';
@@ -809,13 +809,14 @@ function attachSeats() {
   }, err => { awardOrderReady = false; renderAwardOrder(); showToast('讀取獎項順序失敗：' + (err.code || '')); });
   db.on('value', snap => {
     allData = normalizeData(snap.val());
+    bridgeSeatsReady = true;
     seats = allData[currentDate] || {};
     renderAll();
   }, err => { console.error(err); showToast('讀取資料失敗：' + (err.code || '')); });
 }
 function detachSeats() {
   if (db && seatsAttached) { db.off(); awardOrderRef.off(); submissionDateRef.off(); seatsAttached = false; }
-  awardOrders = {}; awardOrderReady = false;
+  awardOrders = {}; awardOrderReady = false; bridgeSeatsReady = false;
   submissionDates = {}; submissionDateReady = false; submissionDateDirty = false;
   allData = {}; seats = {};
 }
@@ -2252,6 +2253,40 @@ function showToast(msg) {
 document.querySelectorAll('.overlay').forEach(o => {
   o.addEventListener('click', e => { if (e.target === o) { closeModal(); closeRelease(); closeClearAll(); closeImport(); closeMembers(); closeDeptPick(); closeHistory(); } });
 });
+
+// Explicit cross-window handoff; no records are sent until the user confirms.
+const ASSEMBLY_ORIGIN = 'https://lixing-assembly-workbench.u9710511605046.chatgpt.site';
+let assemblyBridge = null;
+if (window.opener && new URLSearchParams(location.search).get('assemblyBridge') === '1') {
+  const bar = document.createElement('div');
+  bar.style.cssText = 'position:sticky;top:0;z-index:99;padding:12px;background:#fff4d4;color:#42340b;text-align:center;border:1px solid #d5b85d';
+  const status = document.createElement('span'); status.textContent = '正在連接朝會工作台… '; bar.appendChild(status);
+  const button = document.createElement('button'); button.textContent = '傳送目前日期的名單'; button.type = 'button'; button.style.cssText='padding:8px 14px;cursor:pointer'; button.disabled=true; bar.appendChild(button);
+  document.body.prepend(bar);
+  window.addEventListener('message', event => {
+    if (event.origin !== ASSEMBLY_ORIGIN || event.source !== window.opener || !event.data) return;
+    if (event.data.type === 'assembly-init' && typeof event.data.token === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(event.data.date)) {
+      assemblyBridge = {token:event.data.token,date:event.data.date};
+      status.textContent = '工作台朝會日期：' + assemblyBridge.date + '。請登入並選擇座位日期後傳送。 '; button.disabled=false;
+    }
+    if (event.data.type === 'assembly-received' && event.data.token === assemblyBridge?.token) status.textContent = '名單已送至工作台，請回工作台核對。 ';
+  });
+  button.onclick = () => {
+    if (!assemblyBridge || !myEmail || !bridgeSeatsReady || !awardOrderReady || !submissionDateReady) { showToast('請先登入並等待資料載入完成'); return; }
+    if (submissionDates[currentDate] !== assemblyBridge.date) { showToast('座位表設定的投稿日期須與工作台朝會日期相同，請先儲存'); return; }
+    const groups=[]; let skipped=0;
+    orderedAwardNames(currentDate, awardOrders[currentDate]).forEach(name => {
+      awardGroupData(name).forEach((group,index) => {
+        const students=group.members.map(m => ({className:(m.data.classNo||'').trim(),name:(m.data.name||'').trim(),awardName:(m.data.grade||'').trim()}));
+        if (!students.length || students.some(s => !s.className || !s.name)) { skipped++; return; }
+        groups.push({key:JSON.stringify([name,group.r,group.z]),title:name+' 第'+(index+1)+'組',students});
+      });
+    });
+    window.opener.postMessage({type:'award-seat-data',token:assemblyBridge.token,payload:{sourceDate:currentDate,targetDate:assemblyBridge.date,groups,skipped}},ASSEMBLY_ORIGIN);
+    status.textContent = '已傳送，請回工作台核對。 ';
+  };
+  window.opener.postMessage({type:'award-seat-ready'}, ASSEMBLY_ORIGIN);
+}
 
 document.getElementById('f-date').value = currentDate;
 document.getElementById('f-date').addEventListener('change', e => setDate(e.target.value));
