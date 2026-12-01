@@ -82,6 +82,7 @@ main{max-width:1560px;margin:0 auto;padding:20px 24px 60px}
 #award-order-panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-top:18px}
 #award-order-panel h2{font-size:16px;margin-bottom:4px}#award-order-panel p{font-size:13px;color:var(--muted);line-height:1.6}
 .award-order-row{display:flex;align-items:center;gap:10px;border-top:1px solid var(--line);padding:8px 0}.award-order-number{font-size:13px;font-weight:700;color:var(--sel);white-space:nowrap}.award-order-name{flex:1;font-size:14px;overflow-wrap:anywhere}.award-order-row button{border:1px solid var(--line);background:var(--panel);border-radius:7px;padding:6px 10px;cursor:pointer;font:inherit;font-size:13px}.award-order-row button:disabled{opacity:.35;cursor:default}
+.award-order-row .award-order-name{border:0;background:transparent;text-align:left;font-weight:700;padding:6px;min-width:0;white-space:normal}.award-order-row .award-order-name:hover{background:var(--bg)}.award-group-list{padding:4px 0 12px 46px}.award-group-list[hidden]{display:none}.award-group{background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:10px 12px;margin:8px 0}.award-group-title{font-size:14px;font-weight:700;margin-bottom:7px}.award-group-meta{font-size:12px;font-weight:400;color:var(--muted)}.award-group-members{display:flex;flex-wrap:wrap;gap:7px}.award-group-member{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:5px 8px;font-size:13px;overflow-wrap:anywhere}.award-group-member .member-seat{color:var(--muted);font-size:12px}
 .award-drag-handle{touch-action:none;cursor:grab;font-size:21px;color:var(--muted);padding:6px;line-height:1;border-radius:5px;user-select:none}.award-drag-handle:active{cursor:grabbing}.award-drag-handle[aria-disabled="true"]{opacity:.35;cursor:default}.award-order-row.drag-source{opacity:.45}.award-order-row.drop-before{box-shadow:inset 0 3px var(--sel)}.award-order-row.drop-after{box-shadow:inset 0 -3px var(--sel)}
 #preview-grid{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:16px;padding:14px;background:var(--bg);border-radius:10px;max-height:200px;overflow-y:auto}
 .prev-seat{width:58px;height:50px;border-radius:7px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:500;border:1.5px solid}
@@ -283,7 +284,7 @@ body.name-only .student-name-label{display:inline;white-space:inherit;overflow:v
   </div>
   <section id="award-order-panel" aria-labelledby="award-order-title">
     <h2 id="award-order-title">獎項與頒獎順序</h2>
-    <p>顯示目前日期各處室的獎項，相同獎項名稱（不論等第）合併。拖曳左側把手，或使用上下按鈕調整順序，結果會同步給所有同仁。</p>
+    <p>顯示目前日期各處室的獎項，相同獎項名稱（不論等第）合併。點選獎項可查看依同排同區劃分的學生分組。拖曳左側把手，或使用上下按鈕調整順序，結果會同步給所有同仁。</p>
     <div id="award-order-list" aria-live="polite"></div>
   </section>
 </main>
@@ -528,6 +529,43 @@ function awardSequenceLabel(date, award) {
   const pos = orderedAwardNames(date, awardOrders[date]).indexOf(name);
   return pos < 0 ? '未列入獎項順序' : '獎項順序第 ' + (pos + 1) + ' 項';
 }
+const expandedAwards = new Set();
+function awardGroupData(awardName) {
+  const groups = new Map();
+  Object.keys(seats).forEach(key => {
+    const d = seats[key];
+    if (!d || (d.award || '').trim() !== awardName || REMOVED_SEATS.has(key)) return;
+    const [r, z, s] = key.split('-').map(Number);
+    const groupKey = r + '-' + z;
+    if (!groups.has(groupKey)) groups.set(groupKey, { r: r, z: z, members: [] });
+    groups.get(groupKey).members.push({ key: key, s: s, data: d });
+  });
+  return Array.from(groups.values()).sort((a, b) => a.r - b.r || a.z - b.z).map(group => {
+    group.members.sort((a, b) => a.s - b.s);
+    return group;
+  });
+}
+function renderAwardGroups(container, name) {
+  awardGroupData(name).forEach((group, index) => {
+    const box = document.createElement('section'); box.className = 'award-group';
+    const title = document.createElement('div'); title.className = 'award-group-title';
+    title.textContent = name + ' 第' + (index + 1) + '組';
+    const meta = document.createElement('span'); meta.className = 'award-group-meta';
+    meta.textContent = '　｜　第 ' + (group.r + 1) + ' 排 ' + ZONE_NAMES[group.z] + '區　｜　' + group.members.length + ' 席';
+    title.appendChild(meta); box.appendChild(title);
+    const members = document.createElement('div'); members.className = 'award-group-members';
+    group.members.forEach(member => {
+      const chip = document.createElement('div'); chip.className = 'award-group-member';
+      const seat = document.createElement('span'); seat.className = 'member-seat';
+      seat.textContent = formatSeat(group.r, group.z, member.s) + '　';
+      chip.appendChild(seat);
+      const person = document.createElement('span');
+      person.textContent = (member.data.classNo ? member.data.classNo + ' ' : '') + (member.data.name || '未填姓名') + (studentSeatSequence[member.key] ? ' ' + studentSeatSequence[member.key] : '') + (member.data.grade ? '（' + member.data.grade + '）' : '');
+      chip.appendChild(person); members.appendChild(chip);
+    });
+    box.appendChild(members); container.appendChild(box);
+  });
+}
 function renderAwardOrder() {
   const list = document.getElementById('award-order-list');
   list.textContent = '';
@@ -535,6 +573,7 @@ function renderAwardOrder() {
   const names = orderedAwardNames(currentDate, awardOrders[currentDate]);
   if (!names.length) { list.textContent = '此日期尚無已填寫的獎項。'; return; }
   names.forEach((name, i) => {
+    const item = document.createElement('div'); item.className = 'award-order-item';
     const row = document.createElement('div'); row.className = 'award-order-row';
     row.dataset.awardName = name;
     const handle = document.createElement('span'); handle.className = 'award-drag-handle'; handle.textContent = '⠿';
@@ -542,14 +581,27 @@ function renderAwardOrder() {
     handle.setAttribute('aria-disabled', String(awardOrderSaving || !canWrite()));
     handle.addEventListener('pointerdown', e => startAwardDrag(e, name));
     const num = document.createElement('span'); num.className = 'award-order-number'; num.textContent = '第 ' + (i + 1) + ' 項';
-    const label = document.createElement('span'); label.className = 'award-order-name'; label.textContent = name;
+    const expandKey = currentDate + '|' + name;
+    const groupList = document.createElement('div'); groupList.className = 'award-group-list';
+    groupList.id = 'award-groups-' + i;
+    const label = document.createElement('button'); label.type = 'button'; label.className = 'award-order-name';
+    function setExpanded(open) {
+      if (open) expandedAwards.add(expandKey); else expandedAwards.delete(expandKey);
+      label.setAttribute('aria-expanded', String(open)); label.textContent = (open ? '▾ ' : '▸ ') + name;
+      groupList.hidden = !open;
+    }
+    label.setAttribute('aria-controls', groupList.id);
+    label.addEventListener('click', () => setExpanded(groupList.hidden));
+    renderAwardGroups(groupList, name);
+    setExpanded(expandedAwards.has(expandKey));
     row.append(handle, num, label);
     [[-1, '上移'], [1, '下移']].forEach(([direction, text]) => {
       const button = document.createElement('button'); button.type = 'button'; button.textContent = text;
       button.setAttribute('aria-label', text + ' ' + name); button.disabled = awardOrderSaving || !canWrite() || i + direction < 0 || i + direction >= names.length;
       button.addEventListener('click', () => moveAward(name, direction)); row.appendChild(button);
     });
-    list.appendChild(row);
+    item.append(row, groupList);
+    list.appendChild(item);
   });
 }
 function moveAward(name, direction) {
