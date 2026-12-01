@@ -10,8 +10,8 @@
 :root{
   --bg:#F7F6F3; --panel:#FFFFFF; --ink:#2B2B28; --muted:#807E76; --line:#E3E1DA;
   --edu-bg:#EEEDFE; --edu-bd:#AFA9EC; --edu-tx:#3C3489;
-  --stu-bg:#E1F5EE; --stu-bd:#5DCAA5; --stu-tx:#085041;
-  --cou-bg:#FAEEDA; --cou-bd:#EF9F27; --cou-tx:#633806;
+  --stu-bg:#FAEEDA; --stu-bd:#EF9F27; --stu-tx:#633806;
+  --cou-bg:#E1F5EE; --cou-bd:#5DCAA5; --cou-tx:#085041;
   --kin-bg:#FBEAF0; --kin-bd:#E68AAE; --kin-tx:#7A1F47;
   --sel:#378ADD;
 }
@@ -122,7 +122,7 @@ body.overview #sel-bar{display:none !important}
 .field input[type=date]{width:170px}
 #date-badge{display:inline-block;margin-left:8px;font-size:11px;padding:1px 8px;border-radius:99px;background:var(--line);color:var(--ink);font-weight:500;vertical-align:1px}
 #date-badge.future{background:var(--edu-bg);color:var(--edu-tx)}
-#date-badge.today{background:var(--stu-bg);color:var(--stu-tx)}
+#date-badge.today{background:#E1F5EE;color:#085041}
 #date-badge.past{background:var(--line);color:var(--muted)}
 .danger-opt{background:#C0392B !important;color:#fff !important;border-color:#C0392B !important}
 
@@ -135,8 +135,8 @@ body.overview #sel-bar{display:none !important}
 body.norole .write-tool{display:none}
 #role-banner{margin-bottom:14px;padding:10px 16px;border-radius:10px;font-size:13.5px;line-height:1.6}
 #role-banner.admin{background:var(--edu-bg);color:var(--edu-tx)}
-#role-banner.dept{background:var(--stu-bg);color:var(--stu-tx)}
-#role-banner.none{background:var(--cou-bg);color:var(--cou-tx)}
+#role-banner.dept{background:#E1F5EE;color:#085041}
+#role-banner.none{background:#FAEEDA;color:#633806}
 #role-banner button{margin-left:10px;font-family:inherit;font-size:13px;font-weight:500;padding:4px 14px;border-radius:7px;border:1px solid currentColor;background:rgba(255,255,255,.5);color:inherit;cursor:pointer}
 .dept-pick-btn{font-family:inherit;font-size:16px;font-weight:700;padding:15px;border-radius:10px;border:2px solid;cursor:pointer;transition:transform .1s}
 .dept-pick-btn:active{transform:scale(.98)}
@@ -402,7 +402,7 @@ body.name-only .student-name-label{display:inline;white-space:inherit;overflow:v
   <h2>歡迎！請選擇你的處室</h2>
   <div style="font-size:14px;color:var(--muted);line-height:1.9;margin:6px 0 20px">
     選擇你所屬的處室後，即可開始預約該處室的座位。<br>
-    <b style="color:var(--cou-tx)">請謹慎選擇：選定後若需變更，須由管理者修改。</b>
+    <b style="color:#633806">請謹慎選擇：選定後若需變更，須由管理者修改。</b>
   </div>
   <div style="display:flex;flex-direction:column;gap:10px">
     <button class="dept-pick-btn dpb-edu" onclick="chooseMyDept('edu')">教務處</button>

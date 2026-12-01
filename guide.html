@@ -9,7 +9,7 @@
 <style>
 :root{
   --bg:#F7F6F3; --panel:#FFFFFF; --ink:#2B2B28; --muted:#6F6D66; --line:#E3E1DA;
-  --edu-bg:#EEEDFE; --edu-tx:#3C3489; --stu-bg:#E1F5EE; --stu-tx:#085041; --cou-bg:#FAEEDA; --cou-tx:#633806; --kin-bg:#FBEAF0; --kin-tx:#7A1F47;
+  --edu-bg:#EEEDFE; --edu-tx:#3C3489; --stu-bg:#FAEEDA; --stu-tx:#633806; --cou-bg:#E1F5EE; --cou-tx:#085041; --kin-bg:#FBEAF0; --kin-tx:#7A1F47;
   --sel:#378ADD; --red:#DC2626;
 }
 *{box-sizing:border-box;margin:0;padding:0}
@@ -43,8 +43,8 @@ ol.steps li,ul.marks li{position:relative;padding-left:36px;margin-bottom:8px}
 ol.steps{counter-reset:s}
 ol.steps li::before{counter-increment:s;content:counter(s);position:absolute;left:0;top:3px;width:24px;height:24px;border-radius:50%;background:var(--sel);color:#fff;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center}
 .tip,.warn{border-radius:10px;padding:10px 14px;margin:12px 0;font-size:15px}
-.tip{background:var(--stu-bg);color:var(--stu-tx)}
-.warn{background:var(--cou-bg);color:var(--cou-tx)}
+.tip{background:#E1F5EE;color:#085041}
+.warn{background:#FAEEDA;color:#633806}
 .btn{display:inline-block;padding:0 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);font-size:14px;line-height:1.7;white-space:nowrap}
 .btn.red{background:#C0392B;color:#fff;border-color:#C0392B}
 .btn.blue{background:var(--sel);color:#fff;border-color:var(--sel)}
