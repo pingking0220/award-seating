@@ -249,8 +249,8 @@ body.name-only .student-name-label{display:inline;white-space:inherit;overflow:v
         <label for="f-date">典禮日期（場次）<span id="date-badge"></span></label>
         <input id="f-date" type="date">
       </div>
-      <a id="workbench-link" class="tool-btn workbench-link" href="https://lixing-assembly-workbench.u9710511605046.chatgpt.site/" target="_blank" rel="noopener noreferrer">開啟兒童朝會簡報工作台 ↗</a>
-      <span class="workbench-note">開啟後會帶入上方典禮日期</span>
+      <button id="workbench-import" class="tool-btn workbench-link" type="button">一鍵帶入簡報工作台 ↗</button>
+      <span class="workbench-note">帶入當天的得獎名單，到工作台核對並送出</span>
     </div>
     <div class="field">
       <label>班級（選填）</label>
@@ -814,6 +814,7 @@ function detachSeats() {
   if (db && seatsAttached) { db.off(); awardOrderRef.off(); seatsAttached = false; }
   awardOrders = {}; awardOrderReady = false; bridgeSeatsReady = false;
   allData = {}; seats = {};
+  pendingWorkbenchImport = null;
 }
 
 function showLoginGate() { document.getElementById('login-gate').style.display = 'flex'; }
@@ -1098,7 +1099,6 @@ function setDate(d) {
 }
 
 function updateDateBadge() {
-  document.getElementById('workbench-link').href = ASSEMBLY_URL + '?seatDate=' + encodeURIComponent(currentDate);
   const b = document.getElementById('date-badge');
   const today = todayStr();
   if (currentDate === today) { b.textContent = '今日場次'; b.className = 'today'; }
@@ -2212,9 +2212,64 @@ document.querySelectorAll('.overlay').forEach(o => {
   o.addEventListener('click', e => { if (e.target === o) { closeModal(); closeRelease(); closeClearAll(); closeImport(); closeMembers(); closeDeptPick(); closeHistory(); } });
 });
 
-// Explicit cross-window handoff; no records are sent until the user confirms.
+// Share the roster only with the workbench opened for this import.
 const ASSEMBLY_ORIGIN = 'https://lixing-assembly-workbench.u9710511605046.chatgpt.site';
 const ASSEMBLY_URL = ASSEMBLY_ORIGIN + '/';
+let pendingWorkbenchImport = null;
+
+function workbenchRoster(date) {
+  const groups = [];
+  let skipped = 0;
+  for (const name of orderedAwardNames(date, awardOrders[date])) {
+    awardGroupData(name).forEach((group, index) => {
+      const students = group.members.map(({ data }) => ({
+        className: (data.classNo || '').trim(),
+        name: (data.name || '').trim(),
+        awardName: (data.grade || '').trim()
+      }));
+      if (!students.length || students.some(student => !student.className || !student.name)) {
+        skipped++;
+        return;
+      }
+      groups.push({ key: JSON.stringify([name, group.r, group.z]), title: name + ' 第' + (index + 1) + '組', students });
+    });
+  }
+  return { sourceDate: date, targetDate: date, groups, skipped };
+}
+
+document.getElementById('workbench-import').addEventListener('click', () => {
+  const user = auth?.currentUser;
+  if (!user || !myEmail.endsWith('@' + SCHOOL_DOMAIN) || user.email?.toLowerCase() !== myEmail || !bridgeSeatsReady || !awardOrderReady) {
+    showToast('請先登入並等待座位資料載入完成');
+    return;
+  }
+  const payload = workbenchRoster(currentDate);
+  const url = new URL(ASSEMBLY_URL);
+  url.searchParams.set('seatDate', payload.sourceDate);
+  url.searchParams.set('seatImport', '1');
+  const popup = window.open(url, '_blank');
+  if (!popup) { showToast('無法開啟工作台，請允許彈出視窗後再試一次'); return; }
+  pendingWorkbenchImport = { popup, uid: user.uid, payload, token: null };
+});
+
+window.addEventListener('message', event => {
+  const request = pendingWorkbenchImport;
+  if (!request || event.origin !== ASSEMBLY_ORIGIN || event.source !== request.popup || !event.data) return;
+  const { type, token, date } = event.data;
+  if (type === 'assembly-seat-import-ready' && request.token === null && date === request.payload.sourceDate && typeof token === 'string' && /^[\w-]{16,128}$/.test(token)) {
+    if (auth?.currentUser?.uid !== request.uid || auth.currentUser.email?.toLowerCase() !== myEmail) {
+      pendingWorkbenchImport = null;
+      return;
+    }
+    request.popup.postMessage({ type: 'award-seat-data', token, payload: request.payload }, ASSEMBLY_ORIGIN);
+    request.token = token;
+    request.payload = null;
+  } else if (type === 'assembly-received' && request.token !== null && token === request.token) {
+    pendingWorkbenchImport = null;
+    showToast('名單已帶入工作台，請到工作台核對');
+  }
+});
+
 let assemblyBridge = null;
 if (window.opener && new URLSearchParams(location.search).get('assemblyBridge') === '1') {
   const bar = document.createElement('div');
@@ -2234,15 +2289,7 @@ if (window.opener && new URLSearchParams(location.search).get('assemblyBridge') 
   button.onclick = () => {
     if (!assemblyBridge || !myEmail || !bridgeSeatsReady || !awardOrderReady) { showToast('請先登入並等待資料載入完成'); return; }
     if (currentDate !== assemblyBridge.date) { showToast('典禮日期須與工作台朝會日期相同，請先選擇相同日期'); return; }
-    const groups=[]; let skipped=0;
-    orderedAwardNames(currentDate, awardOrders[currentDate]).forEach(name => {
-      awardGroupData(name).forEach((group,index) => {
-        const students=group.members.map(m => ({className:(m.data.classNo||'').trim(),name:(m.data.name||'').trim(),awardName:(m.data.grade||'').trim()}));
-        if (!students.length || students.some(s => !s.className || !s.name)) { skipped++; return; }
-        groups.push({key:JSON.stringify([name,group.r,group.z]),title:name+' 第'+(index+1)+'組',students});
-      });
-    });
-    window.opener.postMessage({type:'award-seat-data',token:assemblyBridge.token,payload:{sourceDate:currentDate,targetDate:assemblyBridge.date,groups,skipped}},ASSEMBLY_ORIGIN);
+    window.opener.postMessage({type:'award-seat-data',token:assemblyBridge.token,payload:workbenchRoster(currentDate)},ASSEMBLY_ORIGIN);
     status.textContent = '已傳送，請回工作台核對。 ';
   };
   window.opener.postMessage({type:'award-seat-ready'}, ASSEMBLY_ORIGIN);
