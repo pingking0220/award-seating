@@ -316,7 +316,7 @@ body.name-only .student-name-label{display:inline;white-space:inherit;overflow:v
   <div id="summary"></div>
   <div id="batch-booking" hidden>
     <label class="batch-book-field">獎項名稱（所有選取座位共用）<input id="batch-award" maxlength="40" type="text"></label>
-    <p class="batch-note">座位由前排到後排、由左到右排列。每一列的姓名與等第互相對應，可從試算表貼上整欄。</p>
+    <p class="batch-note">座位由前排到後排、由左到右排列。可從試算表同時複製「姓名、等第」兩欄，貼到第一位學生姓名；每列會依座位順序自動對應。也可只貼上姓名或等第單欄。</p>
     <div class="batch-head"><span>座位</span><span>學生姓名</span><span>名次等第</span></div>
     <div id="batch-rows"></div>
   </div>
@@ -1658,16 +1658,23 @@ document.getElementById('batch-rows').addEventListener('paste', event => {
   const input = event.target.closest('input[data-batch-field]');
   if (!input) return;
   const text = event.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n');
-  if (!text.includes('\n')) return;
-  const values = text.split('\n');
-  while (values.length && values[values.length - 1] === '') values.pop();
-  const inputs = [...document.querySelectorAll('#batch-rows input[data-batch-field="' + input.dataset.batchField + '"]')];
-  const start = inputs.indexOf(input);
-  if (values.length > inputs.length - start || values.some(value => value.length > 40 || value.includes('\t'))) {
-    event.preventDefault(); showToast('貼上資料超過座位數或格式不符，請每行填一筆'); return;
-  }
+  if (!text.includes('\n') && !text.includes('\t')) return;
   event.preventDefault();
-  values.forEach((value, i) => { inputs[start + i].value = value.trim(); });
+  const lines = text.split('\n');
+  if (lines[lines.length - 1] === '') lines.pop();
+  const values = lines.map(line => line.split('\t'));
+  const isPair = values.some(row => row.length > 1);
+  const rows = [...document.querySelectorAll('#batch-rows .batch-row')];
+  const start = rows.indexOf(input.closest('.batch-row'));
+  const invalid = start < 0 || values.length > rows.length - start ||
+    values.some(row => row.length > (isPair ? 2 : 1) || row.some(cell => cell.trim().length > 40)) ||
+    (isPair && input.dataset.batchField !== 'name');
+  if (invalid) { showToast('貼上資料超過座位數或格式不符，請從姓名欄貼上姓名及等第兩欄'); return; }
+  values.forEach((cells, i) => {
+    const row = rows[start + i];
+    row.querySelector('[data-batch-field="' + (isPair ? 'name' : input.dataset.batchField) + '"]').value = cells[0].trim();
+    if (isPair) row.querySelector('[data-batch-field="grade"]').value = (cells[1] || '').trim();
+  });
   document.getElementById('booking-preview').hidden = true;
 });
 
