@@ -6,6 +6,7 @@
 <title>頒獎典禮座位預約系統</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="slide-preview/preview.css">
 <style>
 :root{
   --bg:#F7F6F3; --panel:#FFFFFF; --ink:#2B2B28; --muted:#807E76; --line:#E3E1DA;
@@ -319,7 +320,9 @@ body.name-only .student-name-label{display:inline;white-space:inherit;overflow:v
     <div class="batch-head"><span>座位</span><span>學生姓名</span><span>名次等第</span></div>
     <div id="batch-rows"></div>
   </div>
+  <section id="booking-preview" hidden aria-label="簡報預覽"><div id="booking-preview-slide"></div><div class="slip-actions"><button type="button" class="tool-btn" id="booking-preview-prev">上一頁</button><span id="booking-preview-counter"></span><button type="button" class="tool-btn" id="booking-preview-next">下一頁</button></div><p class="batch-note" id="booking-preview-note"></p></section>
   <div class="modal-btns">
+    <button type="button" class="tool-btn" id="booking-preview-button">預覽簡報</button>
     <button onclick="closeModal()">取消</button>
     <button id="btn-confirm" onclick="confirmBook()">確認預約</button>
   </div>
@@ -1599,6 +1602,8 @@ function showModal(mode) {
   });
 
   document.getElementById('batch-booking').hidden = true;
+  document.getElementById('booking-preview').hidden = true;
+  document.getElementById('booking-preview-button').hidden = modalMode === 'delete';
   if (modalMode === 'delete') {
     document.getElementById('modal-title').textContent = '確認刪除 — ' + m.label;
     document.getElementById('summary').innerHTML =
@@ -1663,7 +1668,50 @@ document.getElementById('batch-rows').addEventListener('paste', event => {
   }
   event.preventDefault();
   values.forEach((value, i) => { inputs[start + i].value = value.trim(); });
+  document.getElementById('booking-preview').hidden = true;
 });
+
+let bookingPreviewPages = [], bookingPreviewIndex = 0;
+async function showBookingPreview() {
+  const award = (batchBookingContext ? document.getElementById('batch-award') : document.getElementById('f-award')).value.trim();
+  const classNo = batchBookingContext ? batchBookingContext.classNo : document.getElementById('f-class').value.trim();
+  const rows = batchBookingContext ? [...document.querySelectorAll('#batch-rows .batch-row')].map(row => ({
+    name: row.querySelector('[data-batch-field="name"]').value.trim(),
+    awardName: row.querySelector('[data-batch-field="grade"]').value.trim()
+  })) : [{name:document.getElementById('f-name').value.trim(), awardName:document.getElementById('f-grade').value.trim()}];
+  const groups = new Map();
+  pendingSeats.forEach((key, index) => {
+    const [r,z] = key.split('-').map(Number), group = r + '-' + z;
+    if (!groups.has(group)) groups.set(group, []);
+    if (rows[index].name) groups.get(group).push({className:classNo,name:rows[index].name,awardName:rows[index].awardName});
+  });
+  const nonempty = [...groups.values()].map((students,index)=>({students,index})).filter(group=>group.students.length);
+  if (!nonempty.length) { showToast('請先填寫學生姓名'); return; }
+  const {slideHtml, paginateStudents} = await import('./slide-preview/preview.mjs');
+  if (!document.getElementById('overlay').classList.contains('show')) return;
+  bookingPreviewPages = [];
+  let incomplete = false;
+  nonempty.forEach(({students,index}) => {
+    const graded = students.filter(student=>student.awardName).length;
+    const type = graded ? 'competition' : 'general';
+    if (graded && graded !== students.length) incomplete = true;
+    const item = {title: (award || '獎項名稱') + ' 第' + (index + 1) + '組',students,type};
+    paginateStudents(students,type).forEach((_,page)=>bookingPreviewPages.push(slideHtml(item,page)));
+  });
+  document.getElementById('booking-preview-note').textContent = incomplete ? '部分學生尚未填寫等第，預覽以「請填獎項」標示。' : '版面依朝會工作台格式顯示。';
+  bookingPreviewIndex=0; renderBookingPreview();
+  const section=document.getElementById('booking-preview'); section.hidden=false; section.scrollIntoView({behavior:'smooth',block:'start'});
+}
+function renderBookingPreview() {
+  document.getElementById('booking-preview-slide').innerHTML=bookingPreviewPages[bookingPreviewIndex];
+  document.getElementById('booking-preview-counter').textContent=(bookingPreviewIndex+1)+' / '+bookingPreviewPages.length;
+  document.getElementById('booking-preview-prev').disabled=bookingPreviewIndex===0;
+  document.getElementById('booking-preview-next').disabled=bookingPreviewIndex===bookingPreviewPages.length-1;
+}
+document.getElementById('booking-preview-button').addEventListener('click',()=>showBookingPreview().catch(()=>showToast('無法載入簡報預覽，請稍後再試')));
+document.getElementById('booking-preview-prev').addEventListener('click',()=>{bookingPreviewIndex--;renderBookingPreview();});
+document.getElementById('booking-preview-next').addEventListener('click',()=>{bookingPreviewIndex++;renderBookingPreview();});
+document.getElementById('overlay').addEventListener('input',()=>{document.getElementById('booking-preview').hidden=true;});
 
 function closeModal() {
   document.getElementById('overlay').classList.remove('show');

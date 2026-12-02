@@ -1,0 +1,20 @@
+.slide{position:relative;aspect-ratio:16/9;background:white;color:black;overflow:hidden;font-family:"Microsoft JhengHei",sans-serif;container-type:inline-size;border:1px solid #c7ced4}
+.slide.template{background:url(award-background.png) center/100% 100% no-repeat}
+.native-text-box{position:absolute;text-align:center;font-weight:700;line-height:1.2;overflow-wrap:anywhere;overflow:hidden;color:#000}
+.slide .native-table{position:absolute;table-layout:fixed;border-collapse:collapse;border-spacing:0;font-size:var(--native-font);font-weight:700;color:#000;margin:0;line-height:1.2}
+.slide .native-table td{border:var(--native-stroke) solid #000;padding:0;height:var(--native-row-height);vertical-align:top;text-align:center;background:transparent}
+.native-cell{height:calc(var(--native-row-height) - var(--native-stroke));padding:var(--native-inset-top) var(--native-inset-left);overflow:hidden;overflow-wrap:anywhere;line-height:1.2}
+.preview-empty{position:absolute;top:40%;width:100%;text-align:center;font-size:3cqw;color:#526674}
+.slide-image{width:100%;aspect-ratio:16/9;object-fit:contain;background:white;border:1px solid var(--line)}
+.slide .student-cell{font-size:inherit}
+
+
+
+.slide .native-title{color:#fff}
+
+
+.native-table.competition-table{border:none}
+.native-table.competition-table td{border:none;border-bottom:.1cqw solid #888;text-align:left}
+.native-table.competition-table tr:last-child td{border-bottom:none}
+.native-table.competition-table td:nth-child(2){text-align:center}
+.native-cell{display:flex;align-items:center;justify-content:center;padding:0 var(--native-inset-left)}
