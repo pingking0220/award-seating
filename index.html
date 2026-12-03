@@ -2393,7 +2393,7 @@ function printSelectedSlips() {
       html += '<div class="s-row"><div class="s-lbl">班級：</div><div class="s-val">' + classNo + '</div></div>';
       html += '<div class="s-row"><div class="s-lbl">姓名：</div><div class="s-val">' + name + '</div></div>';
       html += '<div class="s-row"><div class="s-lbl">獎項：</div><div class="s-val">' + award + grade + '（' + escapeHtml(awardSequenceLabel(currentDate, item.d.award)) + '）' + '</div></div>';
-      html += '<div class="s-row seat-row">座位：' + item.r + '排-' + item.s + '</div>';
+      html += '<div class="s-row seat-row">座位：視聽教室 ' + item.r + ' 排 ' + item.s + ' 號</div>';
       html += '<div class="s-footer">請依此通知單上之座位入座</div>';
       html += '</div></div>';
     });
