@@ -97,6 +97,10 @@ main{max-width:1560px;margin:0 auto;padding:20px 24px 60px}
 #summary,#release-info{font-size:14.5px;color:var(--ink);margin-bottom:18px;line-height:1.9}
 #summary b,#release-info b{font-weight:700}
 #batch-booking[hidden]{display:none}
+.slide-edit-row{display:grid;grid-template-columns:65px repeat(4,minmax(0,1fr));gap:6px;align-items:center;margin:6px 0}
+.slide-edit-row input{font:inherit;width:100%;min-width:0;padding:7px;border:1px solid var(--line);border-radius:6px}
+.slide-edit-head{font-size:12px;color:var(--muted)}
+@media(max-width:600px){.slide-edit-row{grid-template-columns:55px repeat(2,minmax(0,1fr))}.slide-edit-head{display:none}.slide-edit-row input{font-size:14px}}
 .batch-book-field{display:flex;flex-direction:column;gap:5px;margin-bottom:12px;font-size:13px;color:var(--muted)}
 .batch-book-field input,.batch-columns textarea{font:inherit;padding:8px;border:1px solid var(--line);border-radius:7px;min-width:0;width:100%;color:var(--ink)}
 .batch-columns{display:grid;grid-template-columns:minmax(65px,.65fr) minmax(0,1fr) minmax(0,1fr);gap:8px}
@@ -242,6 +246,7 @@ body.name-only .student-name-label{display:inline;white-space:inherit;overflow:v
   <button class="tool-btn write-tool" onclick="showImport()">匯入名單</button>
   <button class="tool-btn write-tool" onclick="showHistory()">復原</button>
   <button class="tool-btn" onclick="exportCSV()">匯出 CSV</button>
+  <button class="tool-btn" type="button" onclick="openAwardSlideEditor()">預覽與修改簡報</button>
   <button class="tool-btn" id="download-award-slides" type="button" onclick="downloadAwardSlides()">下載頒獎簡報</button>
   <button class="tool-btn" onclick="printSlips()">列印通知單</button>
   <button class="tool-btn" onclick="printClassSeatList()">列印班級座位清單</button>
@@ -259,8 +264,6 @@ body.name-only .student-name-label{display:inline;white-space:inherit;overflow:v
         <label for="f-date">典禮日期（場次）<span id="date-badge"></span></label>
         <input id="f-date" type="date">
       </div>
-      <button id="workbench-import" class="tool-btn workbench-link" type="button">一鍵帶入簡報工作台 ↗</button>
-      <span class="workbench-note">帶入當天的得獎名單，到工作台核對並送出</span>
     </div>
     <div class="field">
       <label>班級（選填）</label>
@@ -331,6 +334,15 @@ body.name-only .student-name-label{display:inline;white-space:inherit;overflow:v
     <button onclick="closeModal()">取消</button>
     <button id="btn-confirm" onclick="confirmBook()">確認預約</button>
   </div>
+</div></div>
+
+<div class="overlay" id="award-slide-editor"><div class="modal" style="width:min(900px,100%)" role="dialog" aria-modal="true" aria-labelledby="slide-editor-title">
+  <h2 id="slide-editor-title">預覽與修改頒獎簡報</h2>
+  <div id="slide-editor-preview"></div>
+  <div class="slip-actions" style="margin:10px 0"><button type="button" class="tool-btn" onclick="turnSlideEditor(-1)" id="slide-editor-prev">上一張</button><span id="slide-editor-count"></span><button type="button" class="tool-btn" onclick="turnSlideEditor(1)" id="slide-editor-next">下一張</button></div>
+  <p class="batch-note">同一排、同一區為一張。修改後按「儲存修改」，再下載簡報。</p>
+  <div id="slide-editor-rows"></div>
+  <div class="modal-btns"><button type="button" onclick="closeAwardSlideEditor()">關閉</button><button type="button" id="slide-editor-save" onclick="saveAwardSlideEditor()">儲存修改</button><button type="button" id="slide-editor-download" onclick="downloadAwardSlides()">下載簡報</button></div>
 </div></div>
 
 <div class="overlay" id="release-overlay"><div class="modal" style="width:min(400px,100%)">
@@ -837,7 +849,6 @@ function detachSeats() {
   if (db && seatsAttached) { db.off(); awardOrderRef.off(); seatsAttached = false; }
   awardOrders = {}; awardOrderReady = false; bridgeSeatsReady = false;
   allData = {}; seats = {};
-  pendingWorkbenchImport = null;
 }
 
 function showLoginGate() { document.getElementById('login-gate').style.display = 'flex'; }
@@ -2352,18 +2363,92 @@ function showToast(msg) {
 }
 
 document.querySelectorAll('.overlay').forEach(o => {
-  o.addEventListener('click', e => { if (e.target === o) { closeModal(); closeRelease(); closeClearAll(); closeImport(); closeMembers(); closeDeptPick(); closeHistory(); } });
+  o.addEventListener('click', e => { if (e.target === o) { closeModal(); closeRelease(); closeClearAll(); closeImport(); closeMembers(); closeDeptPick(); closeHistory(); closeAwardSlideEditor(); } });
 });
 
-// Share the roster only with the workbench opened for this import.
-const ASSEMBLY_ORIGIN = 'https://lixing-assembly-workbench.u9710511605046.chatgpt.site';
-const ASSEMBLY_URL = ASSEMBLY_ORIGIN + '/';
-let pendingWorkbenchImport = null;
+let slideEditor = null;
+async function openAwardSlideEditor() {
+  if (!canWrite() || !bridgeSeatsReady || !awardOrderReady) { showToast('請先登入並等待資料載入完成'); return; }
+  const map=new Map();
+  orderedAwardNames(currentDate,awardOrders[currentDate]).forEach(name=>{
+    awardGroupData(name).forEach((group,groupIndex)=>{
+      const location=group.r+'-'+group.z;
+      if(!map.has(location))map.set(location,{r:group.r,z:group.z,members:[],titles:[]});
+      map.get(location).titles.push(name+' 第'+(groupIndex+1)+'組');
+      group.members.forEach(member=>map.get(location).members.push({key:member.key,data:structuredClone(member.data),original:structuredClone(member.data)}));
+    });
+  });
+  const groups=[...map.values()];
+  if(!groups.length){showToast('此日期沒有可預覽的獎項');return;}
+  try{await import('./slide-preview/preview.mjs');}catch(error){showToast('無法載入簡報預覽');return;}
+  slideEditor={date:currentDate,groups,index:0,dirty:false};
+  document.getElementById('slide-editor-download').disabled=false;
+  document.getElementById('award-slide-editor').classList.add('show');
+  await renderAwardSlideEditor();
+}
+function closeAwardSlideEditor(){document.getElementById('award-slide-editor').classList.remove('show');slideEditor=null;}
+function editorAward(group){
+  const names=[...new Set(group.members.map(member=>(member.data.award||'').trim()).filter(Boolean))];
+  const mixed=names.length>1;
+  const students=group.members.filter(member=>(member.data.name||'').trim()).map(member=>({
+    className:(member.data.classNo||'').trim(),name:(member.data.name||'').trim(),
+    awardName:mixed?(member.data.award||'')+(member.data.grade?'・'+member.data.grade:''):(member.data.grade||'')
+  }));
+  return {title:mixed?'頒獎':(group.titles[0]?.startsWith((names[0]||'')+' 第')?group.titles[0]:(names[0]||'獎項名稱')),type:students.some(student=>student.awardName)?'competition':'general',students};
+}
+async function renderAwardSlideEditor(){
+  if(!slideEditor)return;
+  const view=slideEditor,group=view.groups[view.index],award=editorAward(group);
+  const {slideHtml}=await import('./slide-preview/preview.mjs');
+  if(slideEditor!==view)return;
+  document.getElementById('slide-editor-preview').innerHTML=slideHtml(award);
+  document.getElementById('slide-editor-count').textContent='第 '+(view.index+1)+' / '+view.groups.length+' 張｜'+(group.r+1)+'排 '+ZONE_NAMES[group.z]+'區';
+  document.getElementById('slide-editor-prev').disabled=view.index===0;
+  document.getElementById('slide-editor-next').disabled=view.index===view.groups.length-1;
+  const holder=document.getElementById('slide-editor-rows');holder.textContent='';
+  const head=document.createElement('div');head.className='slide-edit-row slide-edit-head';
+  ['座位','班級','姓名','獎項','等第'].forEach(text=>{const span=document.createElement('span');span.textContent=text;head.appendChild(span);});holder.appendChild(head);
+  group.members.sort((a,b)=>keyToRC(a.key).c-keyToRC(b.key).c).forEach(member=>{
+    const row=document.createElement('div');row.className='slide-edit-row';
+    const [r,z,seat]=member.key.split('-').map(Number);const label=document.createElement('span');label.textContent=formatSeat(r,z,seat);row.appendChild(label);
+    [['classNo','班級',20],['name','姓名',40],['award','獎項',40],['grade','等第',40]].forEach(([field,title,max])=>{
+      const input=document.createElement('input');input.value=member.data[field]||'';input.maxLength=max;input.placeholder=title;input.setAttribute('aria-label',label.textContent+title);
+      input.disabled=!canEditDept(member.data.dept);input.addEventListener('input',()=>{member.data[field]=input.value;view.dirty=true;document.getElementById('slide-editor-download').disabled=true;updateSlideEditorPreview();});row.appendChild(input);
+    });holder.appendChild(row);
+  });
+}
+async function updateSlideEditorPreview(){
+  if(!slideEditor)return;
+  const view=slideEditor,index=view.index,{slideHtml}=await import('./slide-preview/preview.mjs');
+  if(slideEditor===view && view.index===index)document.getElementById('slide-editor-preview').innerHTML=slideHtml(editorAward(view.groups[index]));
+}
+function turnSlideEditor(step){if(!slideEditor)return;slideEditor.index+=step;renderAwardSlideEditor();}
+async function saveAwardSlideEditor(){
+  if(!slideEditor||currentDate!==slideEditor.date||!canWrite()){showToast('場次或登入狀態已變更，請重新開啟');return;}
+  const view=slideEditor,updates={},changes=[];
+  for(const group of view.groups)for(const member of group.members){
+    const old=seats[member.key];
+    if(!old || !sameSeat(old,member.original)){showToast('座位狀態已變更，請重新開啟預覽');return;}
+    const next={...member.data};for(const key of ['classNo','name','award','grade'])next[key]=(next[key]||'').trim();
+    if(!sameSeat(old,next)){if(!canEditDept(old.dept)){showToast('只能修改自己的處室資料');return;}updates[member.key]=next;changes.push(member.key);}
+  }
+  if(!changes.length){showToast('沒有需要儲存的修改');return;}
+  const button=document.getElementById('slide-editor-save');button.disabled=true;
+  try{
+    snapshotBeforeChange(view.date,'簡報預覽修改');
+    if(db){const payload={};changes.forEach(key=>payload[view.date+'/'+key]=updates[key]);await db.update(payload);}
+    else {changes.forEach(key=>{allData[view.date][key]=updates[key];});localStorage.setItem(LS_KEY,JSON.stringify(allData));seats=allData[view.date];renderAll();}
+    showToast('已儲存修改');
+    if(slideEditor===view){const previousIndex=view.index;closeAwardSlideEditor();await openAwardSlideEditor();if(slideEditor){slideEditor.index=Math.min(previousIndex,slideEditor.groups.length-1);await renderAwardSlideEditor();}}
+  }catch(error){showToast(writeErrMsg(error));}
+  finally{button.disabled=false;}
+}
 
 async function downloadAwardSlides() {
   if (!canWrite() || !bridgeSeatsReady || !awardOrderReady) { showToast('請先登入並等待資料載入完成'); return; }
+  if (slideEditor?.dirty) { showToast('請先儲存簡報中的修改'); return; }
   const date=currentDate, button=document.getElementById('download-award-slides');
-  const roster=workbenchRoster(date);
+  const roster=awardSlideRoster(date);
   if (roster.skipped) { showToast('有分組缺少姓名或班級，請先補齊'); return; }
   if (!roster.groups.length) { showToast('此日期沒有可產生簡報的獎項名單'); return; }
   const byLocation=new Map();
@@ -2395,7 +2480,7 @@ async function downloadAwardSlides() {
   finally { button.disabled=false;button.textContent=original; }
 }
 
-function workbenchRoster(date) {
+function awardSlideRoster(date) {
   const groups = [];
   let skipped = 0;
   for (const name of orderedAwardNames(date, awardOrders[date])) {
@@ -2413,64 +2498,6 @@ function workbenchRoster(date) {
     });
   }
   return { sourceDate: date, targetDate: date, groups, skipped };
-}
-
-document.getElementById('workbench-import').addEventListener('click', () => {
-  const user = auth?.currentUser;
-  if (!user || !myEmail.endsWith('@' + SCHOOL_DOMAIN) || user.email?.toLowerCase() !== myEmail || !bridgeSeatsReady || !awardOrderReady) {
-    showToast('請先登入並等待座位資料載入完成');
-    return;
-  }
-  const payload = workbenchRoster(currentDate);
-  const url = new URL(ASSEMBLY_URL);
-  url.searchParams.set('seatDate', payload.sourceDate);
-  url.searchParams.set('seatImport', '1');
-  const popup = window.open(url, '_blank');
-  if (!popup) { showToast('無法開啟工作台，請允許彈出視窗後再試一次'); return; }
-  pendingWorkbenchImport = { popup, uid: user.uid, payload, token: null };
-});
-
-window.addEventListener('message', event => {
-  const request = pendingWorkbenchImport;
-  if (!request || event.origin !== ASSEMBLY_ORIGIN || event.source !== request.popup || !event.data) return;
-  const { type, token, date } = event.data;
-  if (type === 'assembly-seat-import-ready' && request.token === null && date === request.payload.sourceDate && typeof token === 'string' && /^[\w-]{16,128}$/.test(token)) {
-    if (auth?.currentUser?.uid !== request.uid || auth.currentUser.email?.toLowerCase() !== myEmail) {
-      pendingWorkbenchImport = null;
-      return;
-    }
-    request.popup.postMessage({ type: 'award-seat-data', token, payload: request.payload }, ASSEMBLY_ORIGIN);
-    request.token = token;
-    request.payload = null;
-  } else if (type === 'assembly-received' && request.token !== null && token === request.token) {
-    pendingWorkbenchImport = null;
-    showToast('名單已帶入工作台，請到工作台核對');
-  }
-});
-
-let assemblyBridge = null;
-if (window.opener && new URLSearchParams(location.search).get('assemblyBridge') === '1') {
-  const bar = document.createElement('div');
-  bar.style.cssText = 'position:sticky;top:0;z-index:99;padding:12px;background:#fff4d4;color:#42340b;text-align:center;border:1px solid #d5b85d';
-  const status = document.createElement('span'); status.textContent = '正在連接朝會工作台… '; bar.appendChild(status);
-  const button = document.createElement('button'); button.textContent = '傳送目前日期的名單'; button.type = 'button'; button.style.cssText='padding:8px 14px;cursor:pointer'; button.disabled=true; bar.appendChild(button);
-  document.body.prepend(bar);
-  window.addEventListener('message', event => {
-    if (event.origin !== ASSEMBLY_ORIGIN || event.source !== window.opener || !event.data) return;
-    if (event.data.type === 'assembly-init' && typeof event.data.token === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(event.data.date)) {
-      assemblyBridge = {token:event.data.token,date:event.data.date};
-      setDate(assemblyBridge.date);
-      status.textContent = '工作台朝會日期：' + assemblyBridge.date + '。請登入並確認座位名單後傳送。 '; button.disabled=false;
-    }
-    if (event.data.type === 'assembly-received' && event.data.token === assemblyBridge?.token) status.textContent = '名單已送至工作台，請回工作台核對。 ';
-  });
-  button.onclick = () => {
-    if (!assemblyBridge || !myEmail || !bridgeSeatsReady || !awardOrderReady) { showToast('請先登入並等待資料載入完成'); return; }
-    if (currentDate !== assemblyBridge.date) { showToast('典禮日期須與工作台朝會日期相同，請先選擇相同日期'); return; }
-    window.opener.postMessage({type:'award-seat-data',token:assemblyBridge.token,payload:workbenchRoster(currentDate)},ASSEMBLY_ORIGIN);
-    status.textContent = '已傳送，請回工作台核對。 ';
-  };
-  window.opener.postMessage({type:'award-seat-ready'}, ASSEMBLY_ORIGIN);
 }
 
 document.getElementById('f-date').value = currentDate;
