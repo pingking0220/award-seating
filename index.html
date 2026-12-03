@@ -2287,7 +2287,7 @@ function printSlips() {
         const k = seatKey(r, z, s);
         const d = seats[k];
         if (d && d.dept === currentDept && (d.name || d.award)) {   // 只印有填姓名或獎項的座位，略過尚未填寫的佔位
-          slips.push({ r: r + 1, s: seatNumber(z, s), d: d });
+          slips.push({ r: r + 1, s: seatNumber(z, s), z: z, d: d });
         }
       }
     });
@@ -2371,7 +2371,7 @@ function printSelectedSlips() {
   html += '.slip > * { flex-shrink: 0; }';
   html += '.s-title { text-align: center; font-size: 1.2em; font-weight: bold; margin-bottom: 4px; padding-bottom: 4px; border-bottom: 1px solid #ddd; }';
   html += '.s-row { margin-bottom: 3px; font-size: 1em; display: flex; align-items: baseline; }';
-  html += '.s-row.seat-row { margin-top: auto; margin-bottom: 0; font-size: 1.07em; font-weight: bold; color: #C0392B; background: #fff0f0; padding: 4px; border-radius: 4px; text-align: center; justify-content: center; border: 1px solid #f5c2c2; }';
+  html += '.s-row.seat-row { margin-top: auto; margin-bottom: 0; font-size: 1em; font-weight: bold; color: #C0392B; background: #fff0f0; padding: 4px; border-radius: 4px; text-align: center; justify-content: center; border: 1px solid #f5c2c2; }';
   html += '.s-lbl { width: 3.5em; color: #666; flex-shrink: 0; font-size: .87em; }';
   html += '.s-val { flex: 1; min-width: 0; font-weight: bold; overflow-wrap: anywhere; word-break: break-word; }';
   html += '.s-footer { margin-top: 3px; text-align: right; font-size: .73em; color: #777; }';
@@ -2393,7 +2393,7 @@ function printSelectedSlips() {
       html += '<div class="s-row"><div class="s-lbl">班級：</div><div class="s-val">' + classNo + '</div></div>';
       html += '<div class="s-row"><div class="s-lbl">姓名：</div><div class="s-val">' + name + '</div></div>';
       html += '<div class="s-row"><div class="s-lbl">獎項：</div><div class="s-val">' + award + grade + '（' + escapeHtml(awardSequenceLabel(currentDate, item.d.award)) + '）' + '</div></div>';
-      html += '<div class="s-row seat-row">座位：視聽教室 ' + item.r + ' 排 ' + item.s + ' 號</div>';
+      html += '<div class="s-row seat-row">座位：視聽教室 ' + ZONE_NAMES[item.z] + '區 ' + item.r + ' 排 ' + item.s + ' 號</div>';
       html += '<div class="s-footer">請依此通知單上之座位入座</div>';
       html += '</div></div>';
     });
