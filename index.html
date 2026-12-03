@@ -2366,11 +2366,22 @@ async function downloadAwardSlides() {
   const roster=workbenchRoster(date);
   if (roster.skipped) { showToast('有分組缺少姓名或班級，請先補齊'); return; }
   if (!roster.groups.length) { showToast('此日期沒有可產生簡報的獎項名單'); return; }
+  const byLocation=new Map();
+  roster.groups.forEach(group => {
+    const [awardName,row,zone]=JSON.parse(group.key);
+    const key=row+'-'+zone;
+    if(!byLocation.has(key))byLocation.set(key,[]);
+    byLocation.get(key).push({awardName,title:group.title,students:group.students});
+  });
   const awards=[];
-  for (const group of roster.groups) {
-    const graded=group.students.filter(student=>student.awardName).length;
-    if (graded && graded!==group.students.length) { showToast('部分分組的等第未填完整，請先補齊'); return; }
-    awards.push({title:group.title,type:graded?'competition':'general',students:group.students});
+  for(const groups of byLocation.values()) {
+    const mixed=groups.length>1;
+    const students=groups.flatMap(group=>group.students.map(student=>({
+      ...student, awardName:mixed ? group.awardName+(student.awardName?'・'+student.awardName:'') : student.awardName
+    })));
+    const graded=students.filter(student=>student.awardName).length;
+    if (!mixed && graded && graded!==students.length) { showToast('部分分組的等第未填完整，請先補齊'); return; }
+    awards.push({title:mixed?'頒獎':groups[0].title,type:graded?'competition':'general',students});
   }
   button.disabled=true; const original=button.textContent; button.textContent='簡報產生中…';
   try {

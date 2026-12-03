@@ -2409,14 +2409,6 @@ function fittedFontSize(text, original, widthEmu, marginEmu = 182880) {
   return Math.max(1, Math.min(original, Math.floor(available / (units * 1.05) * 100) / 100));
 }
 
-// dist/model.mjs
-function paginateStudents(students, type = "general") {
-  const size = type === "group" ? 25 : type === "competition" ? 5 : 10;
-  const pages = [];
-  for (let i = 0; i < students.length; i += size) pages.push(students.slice(i, i + size));
-  return pages;
-}
-
 // dist/award-export.mjs
 var P = "http://schemas.openxmlformats.org/presentationml/2006/main";
 var A = "http://schemas.openxmlformats.org/drawingml/2006/main";
@@ -2494,8 +2486,13 @@ function fillAward(doc, award, students) {
     bodyPr.setAttribute("wrap", "none");
     setText(first(textShapes[2], P, "txBody"), "\u611F\u8B1D\u3000" + award.advisor + "\u3000\u7684\u6307\u5C0E");
   }
-  const frame = first(doc, P, "graphicFrame"), table = first(frame, A, "tbl"), rows = direct(table, A, "tr"), cols = nodes(table, A, "gridCol").length;
-  const keep = award.type === "competition" ? students.length : Math.ceil(students.length / cols), ext = first(first(frame, P, "xfrm"), A, "ext"), height = Math.round(Number(ext.getAttribute("cy")) / rows.length);
+  const frame = first(doc, P, "graphicFrame"), table = first(frame, A, "tbl"), cols = nodes(table, A, "gridCol").length;
+  const keep = award.type === "competition" ? students.length : Math.ceil(students.length / cols);
+  const originalRows = direct(table, A, "tr");
+  while (direct(table, A, "tr").length < keep) table.appendChild(originalRows[originalRows.length - 1].cloneNode(true));
+  const rows = direct(table, A, "tr"), ext = first(first(frame, P, "xfrm"), A, "ext");
+  const height = Math.round(Number(ext.getAttribute("cy")) / Math.max(originalRows.length, keep));
+  const fontScale = Math.min(1, originalRows.length / keep);
   rows.forEach((row, i) => {
     if (i >= keep) table.removeChild(row);
     else {
@@ -2503,7 +2500,7 @@ function fillAward(doc, award, students) {
       direct(row, A, "tc").forEach((cell, j) => {
         const s = students[award.type === "competition" ? i : i * cols + j], text = s ? award.type === "competition" ? [`${s.className} ${s.name}`, "\u69AE\u7372", s.awardName][j] : `${s.className} ${s.name}` : "", body = first(cell, A, "txBody");
         setText(body, text);
-        const width = Number(nodes(table, A, "gridCol")[j].getAttribute("w")), pr = first(body, A, "rPr"), tcPr = first(cell, A, "tcPr"), margins = Number(tcPr?.getAttribute("marL") || 91440) + Number(tcPr?.getAttribute("marR") || 91440), size = fittedFontSize(text, Number(pr?.getAttribute("sz") || 3200) / 100, width, margins);
+        const width = Number(nodes(table, A, "gridCol")[j].getAttribute("w")), pr = first(body, A, "rPr"), tcPr = first(cell, A, "tcPr"), margins = Number(tcPr?.getAttribute("marL") || 91440) + Number(tcPr?.getAttribute("marR") || 91440), size = fittedFontSize(text, Number(pr?.getAttribute("sz") || 3200) / 100 * fontScale, width, margins);
         if (pr) pr.setAttribute("sz", Math.round(size * 100));
         const end = first(body, A, "endParaRPr");
         if (end) end.setAttribute("sz", Math.round(size * 100));
@@ -2531,7 +2528,7 @@ async function generateAwardSlides(awards, template) {
   for (const rel of nodes(rels, PK, "Relationship")) if (rel.getAttribute("Type") === R + "/slide") rel.parentNode.removeChild(rel);
   let count = 0;
   for (const award of awards) {
-    for (const students of paginateStudents(award.students, award.type)) {
+    for (const students of [award.students]) {
       const page = award.type === "competition" ? students.length <= 3 ? 5 : 6 : students.length <= 3 ? 7 : students.length === 4 ? 8 : 9;
       const path = `ppt/slides/award${++count}.xml`;
       const doc = parse(await read(z, `ppt/slides/slide${page}.xml`));
