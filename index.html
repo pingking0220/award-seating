@@ -242,6 +242,7 @@ body.name-only .student-name-label{display:inline;white-space:inherit;overflow:v
   <button class="tool-btn write-tool" onclick="showImport()">匯入名單</button>
   <button class="tool-btn write-tool" onclick="showHistory()">復原</button>
   <button class="tool-btn" onclick="exportCSV()">匯出 CSV</button>
+  <button class="tool-btn" id="download-award-slides" type="button" onclick="downloadAwardSlides()">下載頒獎簡報</button>
   <button class="tool-btn" onclick="printSlips()">列印通知單</button>
   <button class="tool-btn" onclick="printClassSeatList()">列印班級座位清單</button>
   <button class="tool-btn" id="btn-name-mode" aria-pressed="false" onclick="toggleNameMode()">姓名模式</button>
@@ -2345,6 +2346,30 @@ document.querySelectorAll('.overlay').forEach(o => {
 const ASSEMBLY_ORIGIN = 'https://lixing-assembly-workbench.u9710511605046.chatgpt.site';
 const ASSEMBLY_URL = ASSEMBLY_ORIGIN + '/';
 let pendingWorkbenchImport = null;
+
+async function downloadAwardSlides() {
+  if (!canWrite() || !bridgeSeatsReady || !awardOrderReady) { showToast('請先登入並等待資料載入完成'); return; }
+  const date=currentDate, button=document.getElementById('download-award-slides');
+  const roster=workbenchRoster(date);
+  if (roster.skipped) { showToast('有分組缺少姓名或班級，請先補齊'); return; }
+  if (!roster.groups.length) { showToast('此日期沒有可產生簡報的獎項名單'); return; }
+  const awards=[];
+  for (const group of roster.groups) {
+    const graded=group.students.filter(student=>student.awardName).length;
+    if (graded && graded!==group.students.length) { showToast('部分分組的等第未填完整，請先補齊'); return; }
+    awards.push({title:group.title,type:graded?'competition':'general',students:group.students});
+  }
+  button.disabled=true; const original=button.textContent; button.textContent='簡報產生中…';
+  try {
+    const [module,response]=await Promise.all([import('./slide-preview/award-export.bundle.mjs'),fetch('./slide-preview/award-template.pptx')]);
+    if(!response.ok)throw new Error('簡報版型載入失敗，請稍後再試');
+    const result=await module.generateAwardSlides(awards,await response.arrayBuffer());
+    const url=URL.createObjectURL(new Blob([result.bytes],{type:'application/vnd.openxmlformats-officedocument.presentationml.presentation'}));
+    const link=document.createElement('a');link.href=url;link.download=date+'_頒獎簡報.pptx';link.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
+    showToast('已產生 '+result.slideCount+' 頁頒獎簡報');
+  } catch(error) { showToast(error.message || '簡報產生失敗，請稍後再試'); }
+  finally { button.disabled=false;button.textContent=original; }
+}
 
 function workbenchRoster(date) {
   const groups = [];
