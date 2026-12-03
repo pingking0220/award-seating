@@ -97,6 +97,10 @@ main{max-width:1560px;margin:0 auto;padding:20px 24px 60px}
 #summary,#release-info{font-size:14.5px;color:var(--ink);margin-bottom:18px;line-height:1.9}
 #summary b,#release-info b{font-weight:700}
 #batch-booking[hidden]{display:none}
+.class-result{border:1px solid var(--line);border-radius:9px;margin:8px 0;padding:10px 12px}
+.class-result-name{font-weight:700;font-size:15px}
+.class-result-seat{font-size:14px;line-height:1.7;margin-top:4px;overflow-wrap:anywhere}
+.class-result-seat strong{color:var(--edu-tx)}
 .slide-edit-row{display:grid;grid-template-columns:65px repeat(4,minmax(0,1fr));gap:6px;align-items:center;margin:6px 0}
 .slide-edit-row input{font:inherit;width:100%;min-width:0;padding:7px;border:1px solid var(--line);border-radius:6px}
 .slide-edit-head{font-size:12px;color:var(--muted)}
@@ -249,6 +253,7 @@ body.name-only .student-name-label{display:inline;white-space:inherit;overflow:v
   <button class="tool-btn" type="button" onclick="openAwardSlideEditor()">預覽與修改簡報</button>
   <button class="tool-btn" id="download-award-slides" type="button" onclick="downloadAwardSlides()">下載頒獎簡報</button>
   <button class="tool-btn" onclick="printSlips()">列印通知單</button>
+  <button class="tool-btn" type="button" onclick="openClassLookup()">查詢班級座位</button>
   <button class="tool-btn" onclick="printClassSeatList()">列印班級座位清單</button>
   <button class="tool-btn" id="btn-name-mode" aria-pressed="false" onclick="toggleNameMode()">姓名模式</button>
   <button class="tool-btn" id="btn-overview" onclick="toggleOverview()">總覽模式</button>
@@ -369,6 +374,17 @@ body.name-only .student-name-label{display:inline;white-space:inherit;overflow:v
     <button id="btn-release-del" onclick="confirmRelease()">解除預約</button>
     <button id="btn-release-save" onclick="saveSeatEdit()">儲存變更</button>
   </div>
+</div></div>
+
+<div class="overlay" id="class-lookup-overlay"><div class="modal" style="width:min(600px,100%)" role="dialog" aria-modal="true" aria-labelledby="class-lookup-title">
+  <h2 id="class-lookup-title">查詢班級座位</h2>
+  <p class="batch-note" id="class-lookup-date"></p>
+  <label class="batch-book-field" for="class-lookup-input">班級名稱</label>
+  <input id="class-lookup-input" type="search" list="class-lookup-options" placeholder="例如 501 或 501班" autocomplete="off" style="font:inherit;width:100%;padding:10px;border:1px solid var(--line);border-radius:8px">
+  <datalist id="class-lookup-options"></datalist>
+  <p id="class-lookup-count" class="batch-note" role="status" aria-live="polite"></p>
+  <div id="class-lookup-results"></div>
+  <div class="modal-btns" style="margin-top:16px"><button type="button" onclick="closeClassLookup()">關閉</button></div>
 </div></div>
 
 <div class="overlay" id="slips-overlay"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="slips-title">
@@ -1281,6 +1297,7 @@ function renderSeat(key) {
 
 function renderAll() {
   studentSeatSequence = buildStudentSeatSequence();
+  if (document.getElementById('class-lookup-overlay').classList.contains('show')) renderClassLookup();
   renderAwardOrder();
   moveSel = moveSel.filter(k => canMoveSeat(k));
   updateSelBar();
@@ -2180,6 +2197,50 @@ function applyImport() {
 }
 
 /* ---------- 依班級列印學生座位 ---------- */
+function normalizeClassLookup(value) {
+  return String(value || '').normalize('NFKC').trim().replace(/\s+/g, '').replace(/班$/, '');
+}
+function openClassLookup() {
+  const input=document.getElementById('class-lookup-input');
+  input.value='';
+  const options=document.getElementById('class-lookup-options'); options.textContent='';
+  const classes=[...new Set(Object.values(seats).map(data=>String(data?.classNo||'').trim()).filter(Boolean))];
+  classes.sort(new Intl.Collator('zh-Hant',{numeric:true}).compare);
+  classes.forEach(value=>{const option=document.createElement('option');option.value=value;options.appendChild(option);});
+  document.getElementById('class-lookup-overlay').classList.add('show');
+  renderClassLookup(); input.focus();
+}
+function closeClassLookup(){document.getElementById('class-lookup-overlay').classList.remove('show');}
+function renderClassLookup(){
+  const query=normalizeClassLookup(document.getElementById('class-lookup-input').value);
+  const holder=document.getElementById('class-lookup-results'); holder.textContent='';
+  document.getElementById('class-lookup-date').textContent='典禮日期 '+currentDate+'，查詢全部處室。';
+  const count=document.getElementById('class-lookup-count');
+  if(!query){count.textContent='請輸入班級名稱。';return;}
+  const students=new Map();
+  Object.keys(seats).forEach(key=>{
+    const data=seats[key];
+    if(!data || REMOVED_SEATS.has(key) || normalizeClassLookup(data.classNo)!==query || !String(data.name||'').trim())return;
+    const name=String(data.name).trim();
+    if(!students.has(name))students.set(name,[]);
+    students.get(name).push({key,data});
+  });
+  if(!students.size){count.textContent='查無此班已填寫姓名的座位資料。';return;}
+  count.textContent='共 '+students.size+' 位學生，'+[...students.values()].reduce((n,items)=>n+items.length,0)+' 筆座位。';
+  const collator=new Intl.Collator('zh-Hant',{numeric:true});
+  [...students.entries()].sort((a,b)=>collator.compare(a[0],b[0])).forEach(([name,items])=>{
+    const card=document.createElement('section');card.className='class-result';
+    const heading=document.createElement('div');heading.className='class-result-name';heading.textContent=name;card.appendChild(heading);
+    items.sort((a,b)=>(studentSeatSequence[a.key]||Infinity)-(studentSeatSequence[b.key]||Infinity)||keyToRC(a.key).r-keyToRC(b.key).r||keyToRC(a.key).c-keyToRC(b.key).c);
+    items.forEach(({key,data})=>{
+      const [r,z,seat]=key.split('-').map(Number);const line=document.createElement('div');line.className='class-result-seat';
+      const position=document.createElement('strong');position.textContent=(studentSeatSequence[key]?'第 '+studentSeatSequence[key]+' 個座位：':'座位：')+formatSeat(r,z,seat);line.appendChild(position);
+      const info=document.createElement('span');info.textContent='　'+[data.award,data.grade,DEPT_META[data.dept]?.label].filter(Boolean).join('・');line.appendChild(info);card.appendChild(line);
+    });holder.appendChild(card);
+  });
+}
+document.getElementById('class-lookup-input').addEventListener('input',renderClassLookup);
+
 function printClassSeatList() {
   if (!awardOrderReady) { showToast('獎項順序載入中，請稍後再試'); return; }
   const sequence = buildStudentSeatSequence();
@@ -2367,7 +2428,7 @@ function showToast(msg) {
 }
 
 document.querySelectorAll('.overlay').forEach(o => {
-  o.addEventListener('click', e => { if (e.target === o) { closeModal(); closeRelease(); closeClearAll(); closeImport(); closeMembers(); closeDeptPick(); closeHistory(); closeAwardSlideEditor(); } });
+  o.addEventListener('click', e => { if (e.target === o) { closeModal(); closeRelease(); closeClearAll(); closeImport(); closeMembers(); closeDeptPick(); closeHistory(); closeAwardSlideEditor(); closeClassLookup(); } });
 });
 
 let slideEditor = null;
