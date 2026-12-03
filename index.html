@@ -98,11 +98,11 @@ main{max-width:1560px;margin:0 auto;padding:20px 24px 60px}
 #summary b,#release-info b{font-weight:700}
 #batch-booking[hidden]{display:none}
 .batch-book-field{display:flex;flex-direction:column;gap:5px;margin-bottom:12px;font-size:13px;color:var(--muted)}
-.batch-book-field input,.batch-row input{font:inherit;padding:8px;border:1px solid var(--line);border-radius:7px;min-width:0;width:100%;color:var(--ink)}
-.batch-head,.batch-row{display:grid;grid-template-columns:68px minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:center}
-.batch-head{font-size:12px;color:var(--muted);margin:8px 0}
-.batch-row{margin-bottom:7px;font-size:14px}
-.batch-seat{white-space:nowrap}
+.batch-book-field input,.batch-columns textarea{font:inherit;padding:8px;border:1px solid var(--line);border-radius:7px;min-width:0;width:100%;color:var(--ink)}
+.batch-columns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.batch-columns label{display:flex;flex-direction:column;gap:5px;min-width:0;font-size:13px;color:var(--muted)}
+.batch-columns textarea{resize:vertical;min-height:200px;line-height:1.7;white-space:pre;overflow:auto}
+.batch-seat-list{font-size:12px;color:var(--muted);line-height:1.6;margin:8px 0;overflow-wrap:anywhere}
 .batch-note{font-size:12px;line-height:1.5;color:var(--muted);margin:5px 0 10px}
 .modal-btns{display:flex;gap:10px;justify-content:flex-end}
 .modal-btns button{padding:9px 22px;border-radius:8px;font-size:14.5px;cursor:pointer;border:1px solid var(--line);background:var(--panel);color:var(--ink);font-family:inherit;font-weight:500}
@@ -316,9 +316,12 @@ body.name-only .student-name-label{display:inline;white-space:inherit;overflow:v
   <div id="summary"></div>
   <div id="batch-booking" hidden>
     <label class="batch-book-field">獎項名稱（所有選取座位共用）<input id="batch-award" maxlength="40" type="text"></label>
-    <p class="batch-note">座位由前排到後排、由左到右排列。可從試算表同時複製「姓名、等第」兩欄，貼到第一位學生姓名；每列會依座位順序自動對應。也可只貼上姓名或等第單欄。</p>
-    <div class="batch-head"><span>座位</span><span>學生姓名</span><span>名次等第</span></div>
-    <div id="batch-rows"></div>
+    <p class="batch-note">每行填一筆，兩欄相同行數會對應同一個座位。座位依前排到後排、每排由左到右排列。</p>
+    <div class="batch-seat-list" id="batch-seat-list"></div>
+    <div class="batch-columns">
+      <label>學生姓名<textarea id="batch-names" rows="8" spellcheck="false" placeholder="王小明&#10;李小華&#10;陳小美"></textarea></label>
+      <label>名次等第<textarea id="batch-grades" rows="8" spellcheck="false" placeholder="特優&#10;優等&#10;佳作"></textarea></label>
+    </div>
   </div>
   <section id="booking-preview" hidden aria-label="簡報預覽"><div id="booking-preview-slide"></div><div class="slip-actions"><button type="button" class="tool-btn" id="booking-preview-prev">上一頁</button><span id="booking-preview-counter"></span><button type="button" class="tool-btn" id="booking-preview-next">下一頁</button></div><p class="batch-note" id="booking-preview-note"></p></section>
   <div class="modal-btns">
@@ -1635,16 +1638,12 @@ function showModal(mode) {
       batchBookingContext = { date: currentDate, dept: currentDept, classNo: classNo };
       document.getElementById('summary').innerHTML = '<b>日期：</b>' + currentDate + '　<b>處室：</b>' + m.label + (classNo ? '　<b>班級：</b>' + escapeHtml(classNo) : '') + '<br><b>共選取：</b>' + pendingSeats.length + ' 個座位';
       document.getElementById('batch-award').value = award;
-      const rows = document.getElementById('batch-rows');
-      rows.textContent = '';
-      pendingSeats.forEach((key, index) => {
-        const [r,z,seat] = key.split('-').map(Number);
-        const row = document.createElement('div'); row.className = 'batch-row';
-        const label = document.createElement('span'); label.className = 'batch-seat'; label.textContent = formatSeat(r,z,seat);
-        const student = document.createElement('input'); student.type = 'text'; student.maxLength = 40; student.dataset.batchField = 'name'; student.setAttribute('aria-label', label.textContent + ' 學生姓名'); student.value = index === 0 ? name : '';
-        const result = document.createElement('input'); result.type = 'text'; result.maxLength = 40; result.dataset.batchField = 'grade'; result.setAttribute('aria-label', label.textContent + ' 名次等第'); result.value = grade;
-        row.append(label, student, result); rows.appendChild(row);
-      });
+      document.getElementById('batch-seat-list').textContent = '座位順序：' + pendingSeats.map((key, index) => {
+        const [r, z, seat] = key.split('-').map(Number);
+        return (index + 1) + '. ' + formatSeat(r, z, seat);
+      }).join('　');
+      document.getElementById('batch-names').value = name;
+      document.getElementById('batch-grades').value = grade ? pendingSeats.map(() => grade).join('\n') : '';
       document.getElementById('batch-booking').hidden = false;
     } else document.getElementById('summary').innerHTML = lines.join('<br>');
     btn.textContent = '確認預約';
@@ -1654,27 +1653,34 @@ function showModal(mode) {
   document.getElementById('overlay').classList.add('show');
 }
 
-document.getElementById('batch-rows').addEventListener('paste', event => {
-  const input = event.target.closest('input[data-batch-field]');
-  if (!input) return;
+function batchLines(value) {
+  const lines = value.replace(/\r\n?/g, '\n').split('\n');
+  while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+  return lines.map(line => line.trim());
+}
+function batchStudents() {
+  const names = batchLines(document.getElementById('batch-names').value);
+  const grades = batchLines(document.getElementById('batch-grades').value);
+  if (names.length > pendingSeats.length || grades.length > pendingSeats.length) {
+    showToast('輸入筆數超過選取的座位數，請檢查名單'); return null;
+  }
+  if ([...names, ...grades].some(line => line.length > 40 || line.includes('\t'))) {
+    showToast('每行請填一筆資料，最多 40 個字'); return null;
+  }
+  return pendingSeats.map((_, index) => ({name:names[index] || '', awardName:grades[index] || ''}));
+}
+document.getElementById('batch-names').addEventListener('paste', event => {
   const text = event.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n');
-  if (!text.includes('\n') && !text.includes('\t')) return;
+  if (!text.includes('\t')) return;
   event.preventDefault();
   const lines = text.split('\n');
-  if (lines[lines.length - 1] === '') lines.pop();
-  const values = lines.map(line => line.split('\t'));
-  const isPair = values.some(row => row.length > 1);
-  const rows = [...document.querySelectorAll('#batch-rows .batch-row')];
-  const start = rows.indexOf(input.closest('.batch-row'));
-  const invalid = start < 0 || values.length > rows.length - start ||
-    values.some(row => row.length > (isPair ? 2 : 1) || row.some(cell => cell.trim().length > 40)) ||
-    (isPair && input.dataset.batchField !== 'name');
-  if (invalid) { showToast('貼上資料超過座位數或格式不符，請從姓名欄貼上姓名及等第兩欄'); return; }
-  values.forEach((cells, i) => {
-    const row = rows[start + i];
-    row.querySelector('[data-batch-field="' + (isPair ? 'name' : input.dataset.batchField) + '"]').value = cells[0].trim();
-    if (isPair) row.querySelector('[data-batch-field="grade"]').value = (cells[1] || '').trim();
-  });
+  if (!lines[lines.length - 1]) lines.pop();
+  const rows = lines.map(line => line.split('\t'));
+  if (rows.length > pendingSeats.length || rows.some(row => row.length > 2 || row.some(cell => cell.trim().length > 40))) {
+    showToast('貼上資料超過座位數或格式不符'); return;
+  }
+  document.getElementById('batch-names').value = rows.map(row => row[0].trim()).join('\n');
+  document.getElementById('batch-grades').value = rows.map(row => (row[1] || '').trim()).join('\n');
   document.getElementById('booking-preview').hidden = true;
 });
 
@@ -1682,10 +1688,8 @@ let bookingPreviewPages = [], bookingPreviewIndex = 0;
 async function showBookingPreview() {
   const award = (batchBookingContext ? document.getElementById('batch-award') : document.getElementById('f-award')).value.trim();
   const classNo = batchBookingContext ? batchBookingContext.classNo : document.getElementById('f-class').value.trim();
-  const rows = batchBookingContext ? [...document.querySelectorAll('#batch-rows .batch-row')].map(row => ({
-    name: row.querySelector('[data-batch-field="name"]').value.trim(),
-    awardName: row.querySelector('[data-batch-field="grade"]').value.trim()
-  })) : [{name:document.getElementById('f-name').value.trim(), awardName:document.getElementById('f-grade').value.trim()}];
+  const rows = batchBookingContext ? batchStudents() : [{name:document.getElementById('f-name').value.trim(), awardName:document.getElementById('f-grade').value.trim()}];
+  if (!rows) return;
   const groups = new Map();
   pendingSeats.forEach((key, index) => {
     const [r,z] = key.split('-').map(Number), group = r + '-' + z;
@@ -1739,12 +1743,13 @@ function confirmBook() {
     const occupied = pendingSeats.filter(key => seats[key]);
     if (occupied.length) { showToast('有座位已被預約，請取消後重新框選'); return; }
     const award = document.getElementById('batch-award').value.trim();
-    const rows = [...document.querySelectorAll('#batch-rows .batch-row')];
+    const rows = batchStudents();
+    if (!rows) return;
     const updates = {};
     pendingSeats.forEach((key, index) => {
       updates[key] = { dept: batchBookingContext.dept, classNo: batchBookingContext.classNo, award: award,
-        name: rows[index].querySelector('[data-batch-field="name"]').value.trim(),
-        grade: rows[index].querySelector('[data-batch-field="grade"]').value.trim() };
+        name: rows[index].name,
+        grade: rows[index].awardName };
     });
     const date = batchBookingContext.date, count = pendingSeats.length;
     closeModal();
