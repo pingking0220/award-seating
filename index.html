@@ -739,13 +739,19 @@ function finishAwardDrag(event) {
     return names;
   });
 }
-function findStudentAwards(studentName) {
-  if (!studentName) return [];
+function studentIdentity(classNo, studentName) {
+  const cls = String(classNo || '').normalize('NFKC').trim();
+  const name = String(studentName || '').normalize('NFKC').trim();
+  return cls && name ? JSON.stringify([cls, name]) : '';
+}
+function findStudentAwards(studentName, classNo) {
+  const identity = studentIdentity(classNo, studentName);
+  if (!identity) return [];
   const awards = [];
   Object.keys(allData).forEach(date => {
     Object.keys(allData[date]).forEach(key => {
       const d = allData[date][key];
-      if (d && d.name === studentName) {
+      if (d && studentIdentity(d.classNo, d.name) === identity) {
         awards.push({ date: date, key: key, award: d.award, grade: d.grade, dept: d.dept, order: d.order });
       }
     });
@@ -1202,8 +1208,10 @@ function buildStudentSeatSequence() {
     if (!d || !d.name || !d.award || REMOVED_SEATS.has(key)) return;
     const award = d.award.trim();
     if (!award) return;
-    if (!groups.has(d.name)) groups.set(d.name, []);
-    groups.get(d.name).push({ key: key, award: award });
+    const identity = studentIdentity(d.classNo, d.name);
+    if (!identity) return;
+    if (!groups.has(identity)) groups.set(identity, []);
+    groups.get(identity).push({ key: key, award: award });
   });
   const rank = new Map(orderedAwardNames(currentDate, awardOrders[currentDate]).map((name, i) => [name, i]));
   groups.forEach(entries => {
@@ -1245,7 +1253,7 @@ function renderSeat(key) {
       const n = document.createElement('div');
       n.className = 'seat-name';
       n.style.color = m.tx;
-      const matches = findStudentAwards(d.name).filter(x => x.date === currentDate);
+      const matches = findStudentAwards(d.name, d.classNo).filter(x => x.date === currentDate);
       const label = document.createElement('span'); label.className = 'student-name-label';
       label.textContent = (!document.body.classList.contains('name-only') && matches.length > 1 ? '⚠ ' : '') + d.name;
       n.appendChild(label);
@@ -1258,7 +1266,7 @@ function renderSeat(key) {
       if (matches.length > 1) n.style.fontWeight = '700';
       el.appendChild(n);
     }
-    el.title = m.label + (d.award ? '｜' + d.award : '') + (d.grade ? '｜' + d.grade : '') + (d.name ? '｜' + d.name : '') + '｜' + awardSequenceLabel(currentDate, d.award) + (d.name && findStudentAwards(d.name).filter(x => x.date === currentDate).length > 1 ? '｜同名重複得獎' : '');
+    el.title = m.label + (d.award ? '｜' + d.award : '') + (d.grade ? '｜' + d.grade : '') + (d.name ? '｜' + d.name : '') + '｜' + awardSequenceLabel(currentDate, d.award) + (d.name && findStudentAwards(d.name, d.classNo).filter(x => x.date === currentDate).length > 1 ? '｜同名重複得獎' : '');
   } else {
     el.style.background = '';
     el.style.borderColor = '';
@@ -1638,7 +1646,7 @@ function showModal(mode) {
     lines.push('<b>共選取：</b>' + pendingSeats.length + ' 個座位');
 
     if (name) {
-      const existing = findStudentAwards(name);
+      const existing = findStudentAwards(name, classNo);
       if (existing.length > 0) {
         lines.push('<br><b style="color:#C0392B">⚠ 注意：此學生已獲其他獎項：</b>');
         existing.forEach(e => {
@@ -1845,9 +1853,9 @@ function showRelease(key) {
     info += '<br><span style="color:#C0392B">此座位屬於其他處室，僅供查看</span>';
     edit.style.display = 'none';
   }
-  const duplicates = d.name ? findStudentAwards(d.name).filter(x => x.date === currentDate) : [];
+  const duplicates = d.name ? findStudentAwards(d.name, d.classNo).filter(x => x.date === currentDate) : [];
   if (duplicates.length > 1) {
-    info += '<br><b style="color:#C0392B">⚠ 同名學生有多筆得獎（請確認是否為同一人）：</b>';
+    info += '<br><b style="color:#C0392B">⚠ 此班級姓名有多筆得獎（請確認是否為同一人）：</b>';
     duplicates.forEach(x => {
       const parts = x.key.split('-').map(Number);
       info += '<br>' + (studentSeatSequence[x.key] ? '<b>第 ' + studentSeatSequence[x.key] + ' 個座位：</b> ' : '') + escapeHtml(DEPT_META[x.dept].label + '｜' + (x.award || '未填獎項') + (x.grade ? '・' + x.grade : '') + '｜' + awardSequenceLabel(x.date, x.award) + '｜' + formatSeat(parts[0], parts[1], parts[2]));
@@ -1887,8 +1895,8 @@ function saveSeatEdit() {
   const grade = document.getElementById('edit-grade').value.trim();
   const name = document.getElementById('edit-name').value.trim();
 
-  if (name && name !== d.name) {
-    const existing = findStudentAwards(name);
+  if (name && studentIdentity(classNo, name) !== studentIdentity(d.classNo, d.name)) {
+    const existing = findStudentAwards(name, classNo);
     if (existing.length > 0) {
       const msg = '注意：學生「' + name + '」已獲得其他獎項：\n' +
                   existing.map(e => e.date + ' ' + DEPT_META[e.dept].label + ' ' + (e.award || '無獎項') + (e.grade ? '・' + e.grade : '') + '（' + awardSequenceLabel(e.date, e.award) + '）').join('\n') +
@@ -2082,23 +2090,19 @@ function parseImportRows(rows) {
 
   // 檢查重複得獎
   const duplicateWarnings = [];
-  const nameToCount = {};
+  const studentCounts = new Map();
   importQueue.forEach(q => {
-    if (q.data.name) {
-      if (!nameToCount[q.data.name]) nameToCount[q.data.name] = 0;
-      nameToCount[q.data.name]++;
-    }
+    const identity = studentIdentity(q.data.classNo, q.data.name);
+    if (!identity) return;
+    const item = studentCounts.get(identity) || { classNo:q.data.classNo, name:q.data.name, count:0 };
+    item.count++;
+    studentCounts.set(identity,item);
   });
-  Object.keys(nameToCount).forEach(name => {
-    const existing = findStudentAwards(name);
-    // 排除被這次匯入覆蓋的既有獎項
-    const existingNotOverwritten = existing.filter(e => {
-      return !importQueue.some(q => q.date === e.date && q.key === e.key);
-    });
-    const totalAwards = nameToCount[name] + existingNotOverwritten.length;
-    if (totalAwards > 1) {
-      duplicateWarnings.push(escapeHtml(name) + ' (' + totalAwards + '個獎項)');
-    }
+  studentCounts.forEach(item => {
+    const existing = findStudentAwards(item.name, item.classNo);
+    const existingNotOverwritten = existing.filter(e => !importQueue.some(q => q.date === e.date && q.key === e.key));
+    const totalAwards = item.count + existingNotOverwritten.length;
+    if (totalAwards > 1) duplicateWarnings.push(escapeHtml(item.classNo + ' ' + item.name) + ' (' + totalAwards + '個獎項)');
   });
 
   let html;
