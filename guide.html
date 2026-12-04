@@ -86,6 +86,8 @@ details[open] summary{margin-bottom:6px}
     <li><a href="#dept">第一次登入：選擇處室</a></li>
     <li><a href="#screen">畫面介紹</a></li>
     <li><a href="#book">預約座位</a></li>
+    <li><a href="#lookup">查詢班級座位</a></li>
+    <li><a href="#slides">預覽、修改及下載頒獎簡報</a></li>
     <li><a href="#edit">修改或解除單一座位</a></li>
     <li><a href="#move">移動與選取座位</a></li>
     <li><a href="#delete">刪除座位</a></li>
@@ -132,15 +134,15 @@ details[open] summary{margin-bottom:6px}
 <!-- 3 -->
 <section id="screen">
   <h2><span class="no">3</span>畫面介紹</h2>
-  <figure><a href="guide/03-main.png" target="_blank"><img src="guide/03-main.png" alt="主畫面" loading="lazy"></a><figcaption>主畫面（以教務處身分為例，點圖可放大）</figcaption></figure>
+  <figure><a href="guide/03-main.png" target="_blank"><img src="guide/03-main.png" alt="主畫面" loading="lazy"></a><figcaption>主畫面示意（部分按鈕位置與名稱已更新，請以目前網站為準）</figcaption></figure>
   <ul class="marks">
     <li><span class="n">1</span><b>目前登入的帳號與身分</b>，旁邊是「登出」。</li>
     <li><span class="n">2</span><b>你的處室</b>。一般同仁只會看到自己的處室；管理者可以在各處室之間切換。</li>
     <li><span class="n">3</span><b>編輯工具</b>：全部刪除、匯入名單、復原。</li>
-    <li><span class="n">4</span><b>檢視與輸出</b>：匯出 CSV、列印通知單、總覽模式、使用說明（就是這一頁）。</li>
+    <li><span class="n">4</span><b>檢視與輸出</b>：查詢班級座位、列印通知單、列印班級座位清單、預覽與修改簡報、下載頒獎簡報、匯出 CSV、姓名模式及總覽模式。</li>
     <li><span class="n">5</span><b>身分提示列</b>，說明你現在能做什麼。</li>
     <li><span class="n">6</span><b>典禮日期（場次）</b>。每個日期是一份獨立的座位表，可以選未來的日期提前預約。</li>
-    <li><span class="n">7</span><b>班級、獎項、姓名</b>（都是選填）。預約<b>之前</b>先填好，這次選的座位都會套用這些資料。</li>
+    <li><span class="n">7</span><b>班級、獎項名稱、等第、姓名</b>（都是選填）。先填的資料會帶入預約視窗；框選多席時，也可在視窗中逐行填入各位學生的資料。</li>
     <li><span class="n">8</span><b>座位圖</b>：講台在上方，灰色是空位，有顏色的是已預約（<span class="dept edu">教務處</span> <span class="dept stu">學務處</span> <span class="dept cou">輔導室</span> <span class="dept kin">幼兒園</span>）。</li>
     <li><span class="n">9</span><b>統計</b>：各處室已預約幾席、全場共幾席。</li>
   </ul>
@@ -152,13 +154,14 @@ details[open] summary{margin-bottom:6px}
   <h2><span class="no">4</span>預約座位</h2>
   <ol class="steps">
     <li>在 <span class="n inline">6</span> 確認<b>典禮日期</b>正確。</li>
-    <li>（選填）在 <span class="n inline">7</span> 輸入班級、獎項、姓名。</li>
+    <li>可先在 <span class="n inline">7</span> 輸入班級、獎項名稱、等第及姓名。</li>
     <li>在座位圖上<b>點一下</b>單一空位，或<b>按住滑鼠拖曳</b>框選多個空位。</li>
-    <li>確認視窗出現後，檢查資料無誤，按 <span class="btn blue">確認預約</span>。</li>
+    <li>框選多席後，在視窗中填寫共同的獎項名稱，並在「班級」、「學生姓名」、「名次等第」三欄每行填一筆。同一行會對應同一位學生及一個座位。</li>
+    <li>檢查座位順序與資料，可按「預覽簡報」查看頒獎版面，再按 <span class="btn blue">確認預約</span>。</li>
   </ol>
   <figure><a href="guide/04-drag.png" target="_blank"><img src="guide/04-drag.png" alt="拖曳框選" loading="lazy"></a><figcaption><span class="n inline">1</span> 先填資料　<span class="n inline">2</span> 按住滑鼠拖曳，藍框內的空位會被選取</figcaption></figure>
   <div class="two">
-    <figure class="narrow"><a href="guide/05-confirm.png" target="_blank"><img src="guide/05-confirm.png" alt="確認預約" loading="lazy"></a><figcaption>確認預約視窗</figcaption></figure>
+    <figure class="narrow"><a href="guide/05-confirm.png" target="_blank"><img src="guide/05-confirm.png" alt="確認預約" loading="lazy"></a><figcaption>單席預約視窗示意；多席預約會顯示批次名單欄位</figcaption></figure>
     <div>
       <ul class="marks">
         <li><span class="n">1</span>這次選到的座位。</li>
@@ -168,10 +171,33 @@ details[open] summary{margin-bottom:6px}
       <div class="tip">💡 <b>手機／平板</b>：請一個一個<b>點選</b>座位；手指滑動是捲動座位圖。一次要預約很多座位時，建議用電腦拖曳框選，或用 <a href="#import">Excel 匯入</a>。</div>
     </div>
   </div>
-  <div class="tip">💡 常見做法：先框選一整塊座位（不填姓名）把位子「佔住」，名單確定後再逐一點座位補上姓名，或整批用 Excel 匯入。</div>
+  <div class="tip"><b>批次填寫：</b>座位由靠舞台的前排往後排，每排由左至右排序。可以直接輸入多行，也可從試算表複製「班級、姓名、等第」三欄，貼到班級欄位；複製「姓名、等第」兩欄則貼到姓名欄位。班級空白時，姓名寫成「501 周向麟」會自動拆出班級和姓名。</div>
+  <p>需要整批保留座位時，也可以先不填名單，等資料確定後再補上。</p>
 </section>
 
 <!-- 5 -->
+<section id="lookup">
+  <h2>查詢班級座位</h2>
+  <ol class="steps">
+    <li>先選好典禮日期，按頁面上方「查詢班級座位」。</li>
+    <li>輸入班級，例如「501」或「501班」，即可查看該班學生、座位、獎項及處室。</li>
+    <li>學生有多個座位時，會列出各座位及入座順序。查詢範圍包含當天全部處室。</li>
+  </ol>
+  <p>需要紙本時，可按「列印班級座位清單」列出當天所有班級。</p>
+</section>
+
+<section id="slides">
+  <h2>預覽、修改及下載頒獎簡報</h2>
+  <ol class="steps">
+    <li>選擇典禮日期，確認座位已填好學生姓名、班級與獎項。</li>
+    <li>按「預覽與修改簡報」，使用「上一張」和「下一張」檢查每張頒獎畫面。</li>
+    <li>可在預覽下方修改可編輯的班級、姓名、獎項及等第。按「儲存修改」會同步更新座位資料，再按「下載簡報」。</li>
+    <li>也可從頁面上方直接按「下載頒獎簡報」，下載 PowerPoint 檔；上傳至 Google 雲端硬碟後可用 Google 簡報開啟。</li>
+  </ol>
+  <p>同一排、同一區的學生會放在同一張頒獎畫面。相同區排若有不同獎項，畫面會列出每位學生各自的獎項。</p>
+  <div class="tip">下載前請補齊學生姓名與班級；同獎項分組若使用等第，請為該組學生填妥等第。一般同仁可修改自己處室的資料。</div>
+</section>
+
 <section id="edit">
   <h2><span class="no">5</span>修改或解除單一座位</h2>
   <p>點一下<b>已預約</b>的座位就會打開這個視窗。</p>
@@ -179,7 +205,7 @@ details[open] summary{margin-bottom:6px}
     <figure class="narrow"><a href="guide/06-edit.png" target="_blank"><img src="guide/06-edit.png" alt="編輯座位" loading="lazy"></a><figcaption>編輯座位視窗</figcaption></figure>
     <div>
       <ul class="marks">
-        <li><span class="n">1</span>直接修改班級、獎項、姓名。</li>
+        <li><span class="n">1</span>直接修改班級、獎項名稱、等第及姓名。</li>
         <li><span class="n">2</span>按 <span class="btn blue">儲存變更</span> 存檔。</li>
         <li><span class="n">3</span>按 <span class="btn red">解除預約</span> 把座位還原成空位。</li>
       </ul>
@@ -273,7 +299,7 @@ details[open] summary{margin-bottom:6px}
     <tr><td>排</td><td>1～15</td><td>3</td></tr>
     <tr><td>座號</td><td>依座位圖從左至右的固定位置填 1～15，例如「3排-7」的座號為 7。</td><td>7</td></tr>
     <tr><td>處室</td><td>教務處、學務處、輔導室、幼兒園（只能填自己的處室）</td><td>教務處</td></tr>
-    <tr><td>班級／獎項／姓名</td><td>選填，獎項和姓名最多 40 字</td><td>301／模範生／王小明</td></tr>
+    <tr><td>班級／獎項／等第／姓名</td><td>選填；獎項、等第和姓名最多 40 字</td><td>301／書法比賽／特優／王小明</td></tr>
   </table>
   <div class="tip">💡 <b>最省事的改法</b>：按 <span class="btn">匯出 CSV</span> 下載目前的座位表，用 Excel 修改幾筆後直接匯回來。沒改的列系統會自動略過，只更新有變動的座位。</div>
   <div class="warn">⚠ 第 1 排只有 5～11 號，第 15 排只有 5～15 號。舊版含「區」欄的模板仍可匯入，座號依舊版各區編號解讀。</div>
@@ -299,17 +325,16 @@ details[open] summary{margin-bottom:6px}
 <!-- 9 -->
 <section id="print">
   <h2><span class="no">10</span>列印通知單、匯出</h2>
-  <p>選好典禮日期後，按「預覽與修改簡報」核對各排各區的名單，儲存修改後可直接下載頒獎簡報。</p>
 
   <p>頁面上的「獎項與頒獎順序」列出目前日期所有處室的獎項，相同獎項名稱即使等第不同也會合併；拖曳獎項左側的把手，或按「上移」或「下移」可調整獎項順序，變更會同步給同仁。點選獎項名稱可展開學生清單；相同排、相同區的座位會自動歸為一組，依排數及左、中、右區順序編號。點開座位時，「頒獎順序」會依獎項清單自動帶入；重複得獎的座位也能查看各筆獎項順序。</p>
   <p>新增或編輯座位時，可分別填入「獎項名稱」和「等第」，匯入與匯出也支援這些欄位。同一日期中班級與姓名都相同的學生有多筆座位時會出現 ⚠ 標記，點開座位可查看各筆獎項和順序；班級未填時不會自動判定為同一人。</p>
   <table>
     <tr><th>按鈕</th><th>用途</th></tr>
-    <tr><td><span class="btn">列印通知單</span></td><td>先勾選<b>你處室</b>在這個日期要列印的頒獎項目，清單會自動篩選通知單；也可以逐張勾選，或全選／取消目前顯示的通知單，再按「列印選取的通知單」。通知單為 A4 一頁 8 張，裁開發給學生，上面寫著座位位置。清單只列出<b>有填姓名或獎項</b>的座位。</td></tr>
+    <tr><td><span class="btn">列印通知單</span></td><td>先勾選<b>你處室</b>在這個日期要列印的頒獎項目，清單會自動篩選通知單；也可以逐張勾選，或全選／取消目前顯示的通知單，再按「列印選取的通知單」。通知單為 A4 一頁 8 張，座位會註明「視聽教室」、左／中／右區、排數與座號。清單只列出<b>有填姓名或獎項</b>的座位。</td></tr>
     <tr><td><span class="btn">列印班級座位清單</span></td><td>依目前日期所有處室的班級、姓名排序，列出學生座位；一名學生有多個座位時分列並顯示入座順序。未填班級的資料排在最後。</td></tr>
     <tr><td><span class="btn">匯出 CSV</span></td><td>下載這個日期的完整座位表（Excel 可開啟），可以留存，也可以改完再匯入。</td></tr>
   </table>
-  <figure class="narrow"><a href="guide/11-slips.png" target="_blank"><img src="guide/11-slips.png" alt="通知單" loading="lazy"></a><figcaption>通知單樣式</figcaption></figure>
+  <figure class="narrow"><a href="guide/11-slips.png" target="_blank"><img src="guide/11-slips.png" alt="通知單" loading="lazy"></a><figcaption>通知單樣式示意；座位位置以目前列印內容為準</figcaption></figure>
   <div class="warn">⚠ 按「列印通知單」沒反應時，通常是瀏覽器擋了彈出視窗。請點網址列右側的提示，允許這個網站開啟彈出視窗。</div>
 </section>
 
