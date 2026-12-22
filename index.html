@@ -760,19 +760,16 @@ function studentIdentity(classNo, studentName) {
   const name = String(studentName || '').normalize('NFKC').trim();
   return cls && name ? JSON.stringify([cls, name]) : '';
 }
-function findStudentAwards(studentName, classNo) {
+function findStudentAwards(studentName, classNo, date = currentDate) {
   const identity = studentIdentity(classNo, studentName);
   if (!identity) return [];
-  const awards = [];
-  Object.keys(allData).forEach(date => {
-    Object.keys(allData[date]).forEach(key => {
-      const d = allData[date][key];
-      if (d && studentIdentity(d.classNo, d.name) === identity) {
-        awards.push({ date: date, key: key, award: d.award, grade: d.grade, dept: d.dept, order: d.order });
-      }
-    });
+  const data = allData[date] || {};
+  return Object.keys(data).flatMap(key => {
+    const d = data[key];
+    return d && studentIdentity(d.classNo, d.name) === identity
+      ? [{ date: date, key: key, award: d.award, grade: d.grade, dept: d.dept, order: d.order }]
+      : [];
   });
-  return awards;
 }
 
 /* ---------- 雲端 + 登入 ---------- */
@@ -2111,15 +2108,16 @@ function parseImportRows(rows) {
   importQueue.forEach(q => {
     const identity = studentIdentity(q.data.classNo, q.data.name);
     if (!identity) return;
-    const item = studentCounts.get(identity) || { classNo:q.data.classNo, name:q.data.name, count:0 };
+    const key = JSON.stringify([q.date, identity]);
+    const item = studentCounts.get(key) || { date:q.date, classNo:q.data.classNo, name:q.data.name, count:0 };
     item.count++;
-    studentCounts.set(identity,item);
+    studentCounts.set(key,item);
   });
   studentCounts.forEach(item => {
-    const existing = findStudentAwards(item.name, item.classNo);
+    const existing = findStudentAwards(item.name, item.classNo, item.date);
     const existingNotOverwritten = existing.filter(e => !importQueue.some(q => q.date === e.date && q.key === e.key));
     const totalAwards = item.count + existingNotOverwritten.length;
-    if (totalAwards > 1) duplicateWarnings.push(escapeHtml(item.classNo + ' ' + item.name) + ' (' + totalAwards + '個獎項)');
+    if (totalAwards > 1) duplicateWarnings.push(escapeHtml(item.date + ' ' + item.classNo + ' ' + item.name) + ' (' + totalAwards + '個獎項)');
   });
 
   let html;
