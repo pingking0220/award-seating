@@ -710,6 +710,9 @@ function bindStudentMove(chip, container, groups, group, member, name) {
     picker.focus();
   };
 }
+function awardGroupTitle(name, number, count) {
+  return count > 1 ? name + ' 第' + number + '組' : name;
+}
 function renderAwardGroups(container, name) {
   const all = awardGroupData(name,true);
   const groups = all.filter(g => g.members.length || !g.deleted);
@@ -730,13 +733,14 @@ function renderAwardGroups(container, name) {
     };
     container.appendChild(restore);
   }
+  const count = groups.filter(g => g.members.length).length;
   let number = 0;
-  for (const group of groups) group.label = group.members.length ? '第' + (++number) + '組' : '空組';
+  for (const group of groups) group.label = group.members.length ? awardGroupTitle(name,++number,count) : name + ' 空組';
   groups.forEach(group => {
     const box = document.createElement('section'); box.className = 'award-group';
     const title = document.createElement('div'); title.className = 'award-group-title';
     box.dataset.group = group.id;
-    title.textContent = name + ' ' + group.label;
+    title.textContent = group.label;
     const meta = document.createElement('span'); meta.className = 'award-group-meta';
     meta.textContent = '　｜　原分組：第 ' + (group.r + 1) + ' 排 ' + ZONE_NAMES[group.z] + '區　｜　' + group.members.length + ' 人';
     title.appendChild(meta); box.appendChild(title);
@@ -1890,17 +1894,17 @@ async function showBookingPreview() {
     if (!groups.has(group)) groups.set(group, []);
     if (rows[index].name) groups.get(group).push({className:batchBookingContext ? rows[index].className : classNo,name:rows[index].name,awardName:rows[index].awardName});
   });
-  const nonempty = [...groups.values()].map((students,index)=>({students,index})).filter(group=>group.students.length);
+  const nonempty = [...groups.values()].filter(students=>students.length);
   if (!nonempty.length) { showToast('請先填寫學生姓名'); return; }
   const {slideHtml, paginateStudents} = await import('./slide-preview/preview.mjs');
   if (!document.getElementById('overlay').classList.contains('show')) return;
   bookingPreviewPages = [];
   let incomplete = false;
-  nonempty.forEach(({students,index}) => {
+  nonempty.forEach((students,index) => {
     const graded = students.filter(student=>student.awardName).length;
     const type = graded ? 'competition' : 'general';
     if (graded && graded !== students.length) incomplete = true;
-    const item = {title: (award || '獎項名稱') + ' 第' + (index + 1) + '組',students,type};
+    const item = {title: awardGroupTitle(award || '獎項名稱',index+1,nonempty.length),students,type};
     paginateStudents(students,type).forEach((_,page)=>bookingPreviewPages.push(slideHtml(item,page)));
   });
   document.getElementById('booking-preview-note').textContent = incomplete ? '部分學生尚未填寫等第，預覽以「請填獎項」標示。' : '版面依朝會工作台格式顯示。';
@@ -2593,7 +2597,7 @@ async function openAwardSlideEditor() {
 function closeAwardSlideEditor(){document.getElementById('award-slide-editor').classList.remove('show');slideEditor=null;}
 function awardSlideGroups(date) {
   return orderedAwardNames(date,awardOrders[date]).flatMap(name =>
-    awardGroupData(name,false,date).map((group,index) => ({...group,name,number:index+1}))
+    awardGroupData(name,false,date).map((group,index,groups) => ({...group,name,title:awardGroupTitle(name,index+1,groups.length)}))
   );
 }
 function makeAwardSlide(group) {
@@ -2603,7 +2607,7 @@ function makeAwardSlide(group) {
     awardName:(data.grade || '').trim()
   }));
   const type = students.some(student => student.awardName) ? 'competition' : 'general';
-  return {title:group.name + ' 第' + group.number + '組',type,students};
+  return {title:group.title,type,students};
 }
 function editorSlideHtml(group,slideHtml) {
   // The award can be edited per student. Keep drafts separate until saving rebuilds the full roster.
