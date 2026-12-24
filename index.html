@@ -327,7 +327,7 @@ body.name-only .student-name-label{display:inline;white-space:inherit;overflow:v
   </div>
   <section id="award-order-panel" aria-labelledby="award-order-title">
     <h2 id="award-order-title">獎項與頒獎順序</h2>
-    <p>顯示目前日期各處室的獎項，相同獎項名稱（不論等第）合併。拖曳獎項左側把手或按上移、下移調整順序。展開獎項後，勾選多位學生或按「全選本組」，再拖曳其中一位即可一起換組。分組會同步到簡報，實際座位不變。</p>
+    <p>顯示目前日期各處室的獎項，相同獎項名稱（不論等第）合併。拖曳獎項左側把手或按上移、下移調整順序。展開獎項後，勾選多位學生或按「全選本組」，再拖曳其中一位即可一起換組。分組會同步到簡報，實際座位不變。移動或交換座位時，手動分組會跟著學生保留。</p>
     <div id="award-order-list" aria-live="polite"></div>
   </section>
 </main>
@@ -627,7 +627,14 @@ function awardGroupData(awardName, includeEmpty = false, date = currentDate, sav
   members.sort((a,b) => a.r-b.r || a.z-b.z || a.s-b.s);
   for (const member of members) {
     const move = moves[member.key];
-    const dest = move?.identity === groupIdentity(member.data) && groups.get(move.to);
+    // A manually assigned group can outlive its last physical seat.
+    const assigned = move?.identity === groupIdentity(member.data);
+    if (assigned && !groups.has(move.to) && /^(?:[0-9]|1[0-4])-[0-2]$/.test(move.to)) {
+      const [r,z] = move.to.split('-').map(Number);
+      groups.set(move.to,{id:move.to,r,z,members:[]});
+    }
+    const dest = assigned && groups.get(move.to);
+    member.manual = !!dest;
     if (dest && move.hideHome) groups.get(member.home).deleted = true;
     (dest || groups.get(member.home)).members.push(member);
   }
@@ -801,9 +808,9 @@ function renderAwardGroups(container, name) {
       const chip = document.createElement(movable ? 'button' : 'div'); chip.className = 'award-group-member';
       const seat = document.createElement('span'); seat.className = 'member-seat';
       seat.textContent = formatSeat(member.r, member.z, member.s) + '　';
-      if (group.id !== member.home) {
+      if (member.manual) {
         chip.classList.add('moved');
-        seat.textContent = '已換組 · ' + seat.textContent;
+        seat.textContent = '手動分組 · ' + seat.textContent;
       }
       if (movable) {
         chip.type = 'button';
@@ -1118,17 +1125,42 @@ function writeErrMsg(err) {
   if (s.toLowerCase().indexOf('permission') >= 0) return '權限不足：你只能編輯自己處室的座位';
   return '寫入失敗：' + ((err && err.code) || '請稍後再試');
 }
-function persist(dateKey, updates, okMsg, action) {
+// Only replace the affected seat keys. Read all sources before writing destinations
+// so swaps and overlapping block moves cannot overwrite another student's assignment.
+function remapSeatGroups(date, updates, assignments) {
+  const saved = awardOrders[date] || [];
+  const previous = groupMoves(saved);
+  const moves = {...previous};
+  for (const [key,data] of Object.entries(updates)) {
+    const entry = assignments[key];
+    if (data && entry && entry.identity === groupIdentity(data)) moves[key] = entry;
+    else delete moves[key];
+  }
+  if (JSON.stringify(moves) === JSON.stringify(previous)) return;
+  const names = saved.filter(item => typeof item === 'string');
+  return Object.keys(moves).length ? [...names,{moves}] : names;
+}
+function persist(dateKey, updates, okMsg, action, nextOrder) {
   const keys = Object.keys(updates);
   if (!keys.length) return;
   const cur = allData[dateKey] || {};
   const destructive = keys.some(k => updates[k] === null || cur[k] != null);
-  if (destructive) snapshotBeforeChange(dateKey, action || '座位異動');
+  if (destructive || action === '復原前自動備份') snapshotBeforeChange(dateKey, action || '座位異動');
   if (db) {
     const payload = {};
-    keys.forEach(k => payload[dateKey + '/' + k] = updates[k]);
-    db.update(payload).then(() => { if (okMsg) showToast(okMsg); }).catch(err => { showToast(writeErrMsg(err)); renderAll(); });
+    const combined = nextOrder !== undefined;
+    const prefix = (combined ? 'award_seats/' : '') + dateKey + '/';
+    keys.forEach(k => payload[prefix + k] = updates[k]);
+    if (combined) payload['award_order/' + dateKey] = JSON.stringify(nextOrder);
+    const ref = combined ? firebase.database().ref() : db;
+    ref.update(payload).then(() => { if (okMsg) showToast(okMsg); }).catch(err => { showToast(writeErrMsg(err)); renderAll(); });
   } else {
+    if (nextOrder !== undefined) {
+      const next = {...awardOrders,[dateKey]:nextOrder};
+      try { localStorage.setItem(LS_AWARD_ORDER,JSON.stringify(next)); }
+      catch (e) { showToast('無法儲存分組，座位未移動'); return; }
+      awardOrders = next;
+    }
     keys.forEach(k => {
       if (updates[k] === null) { if (allData[dateKey]) delete allData[dateKey][k]; }
       else { if (!allData[dateKey]) allData[dateKey] = {}; allData[dateKey][k] = updates[k]; }
@@ -1206,6 +1238,7 @@ function snapshotBeforeChange(dateKey, action) {
 }
 function saveHistory(date, seatsSnap, action) {
   const entry = { ts: (db ? firebase.database.ServerValue.TIMESTAMP : Date.now()), by: myEmail || '單機', role: myRole || '', action: action, seats: seatsSnap || {} };
+  if (awardOrderReady) entry.groupMoves = JSON.stringify(groupMoves(awardOrders[date]));
   if (db && histRef) {
     histRef.child(date).push(entry).then(() => pruneHistory(date)).catch(e => console.error('存歷史失敗', e));
   } else {
@@ -1308,20 +1341,14 @@ function doRestore(id) {
     : ('這會把你（' + DEPT_META[myRole].label + '）的座位還原成當時的狀態（' + willWrite + ' 個座位）' + (skipOther ? '；有 ' + skipOther + ' 個座位現已被其他處室預約，將略過。' : '。'));
   msg += '\n\n（復原前會自動再存一份目前狀態，按錯還能再還原回來。）';
   if (!confirm(msg)) return;
-  snapshotBeforeChange(currentDate, '復原前自動備份');
-  if (db) {
-    const dbPayload = {};
-    Object.keys(payload).forEach(k => dbPayload[currentDate + '/' + k] = payload[k]);
-    db.update(dbPayload).then(() => showToast('已復原 ' + willWrite + ' 個座位' + (skipOther ? '，略過 ' + skipOther + ' 個' : '')))
-      .catch(err => { showToast(writeErrMsg(err)); renderAll(); });
-  } else {
-    Object.keys(payload).forEach(k => { if (payload[k] === null) { if (allData[currentDate]) delete allData[currentDate][k]; } else { if (!allData[currentDate]) allData[currentDate] = {}; allData[currentDate][k] = payload[k]; } });
-    if (allData[currentDate] && !Object.keys(allData[currentDate]).length) delete allData[currentDate];
-    try { localStorage.setItem(LS_KEY, JSON.stringify(allData)); } catch (e) {}
-    seats = allData[currentDate] || {};
-    renderAll();
-    showToast('已復原 ' + willWrite + ' 個座位' + (skipOther ? '，略過 ' + skipOther + ' 個' : ''));
+  if (!awardOrderReady || awardOrderSaving) { showToast('請待頒獎分組同步後再復原'); return; }
+  let nextOrder;
+  if (entry.groupMoves) {
+    try { nextOrder = remapSeatGroups(currentDate,payload,JSON.parse(entry.groupMoves)); }
+    catch (err) { showToast('分組備份無法讀取，未變更座位'); return; }
   }
+  const result = '已復原 ' + willWrite + ' 個座位' + (skipOther ? '，略過 ' + skipOther + ' 個' : '');
+  persist(currentDate,payload,result,'復原前自動備份',nextOrder);
   closeHistory();
 }
 
@@ -1700,7 +1727,19 @@ function moveDragOver(cx, cy) {
   ghost.style.left = (cx + 14) + 'px'; ghost.style.top = (cy + 14) + 'px'; ghost.style.display = 'block';
 }
 function applyMove(plan) {
+  if (!awardOrderReady || awardOrderSaving) { showToast('請待頒獎分組同步後再移動座位'); return; }
   const updates = {};
+  const previous = groupMoves(awardOrders[currentDate]);
+  const assignments = {};
+  const transfers = plan.pairs.slice();
+  if (plan.swap) transfers.push({from:plan.swap,to:plan.pairs[0].from});
+  for (const {from,to} of transfers) {
+    const entry = previous[from];
+    if (!entry || entry.identity !== groupIdentity(seats[from])) continue;
+    const copy = {...entry};
+    if (from.split('-').slice(0,2).join('-') !== to.split('-').slice(0,2).join('-')) delete copy.hideHome;
+    assignments[to] = copy;
+  }
   plan.pairs.forEach(p => { updates[p.from] = null; });
   plan.pairs.forEach(p => { updates[p.to] = Object.assign({}, seats[p.from]); });
   let msg;
@@ -1712,7 +1751,8 @@ function applyMove(plan) {
   }
   /* 整批移動後，選取框跟著到新位置，方便再微調 */
   moveSel = (moveSel.length && plan.pairs.every(p => moveSel.includes(p.from))) ? plan.pairs.map(p => p.to) : [];
-  persist(currentDate, updates, msg, plan.swap ? '交換座位' : '移動座位');
+  const nextOrder = remapSeatGroups(currentDate,updates,assignments);
+  persist(currentDate, updates, msg, plan.swap ? '交換座位' : '移動座位',nextOrder);
 }
 function clearSelection() {
   if (!moveSel.length) return;
