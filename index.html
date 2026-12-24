@@ -621,21 +621,38 @@ function awardGroupData(awardName, includeEmpty = false, date = currentDate, sav
   for (const member of members) {
     const move = moves[member.key];
     const dest = move?.identity === groupIdentity(member.data) && groups.get(move.to);
+    if (dest && move.hideHome) groups.get(member.home).deleted = true;
     (dest || groups.get(member.home)).members.push(member);
   }
   return [...groups.values()].filter(g => includeEmpty || g.members.length).sort((a,b) => a.r-b.r || a.z-b.z);
 }
+function setEmptyGroupDeleted(moves, groups, home, deleted) {
+  for (const g of groups) for (const m of g.members) {
+    if (m.home !== home || !moves[m.key]) continue;
+    const entry = {...moves[m.key]};
+    if (deleted) entry.hideHome = true;
+    else delete entry.hideHome;
+    moves[m.key] = entry;
+  }
+}
 function changeStudentGroup(date, name, member, from, to) {
   if (date !== currentDate || !canWrite() || awardOrderSaving || !awardOrderReady || from === to) return;
+  const current = awardGroupData(name,true).find(g => g.id === from);
+  if (!current) return;
+  const last = current.members.length === 1;
+  const remove = last && window.confirm('「' + name + '」第 ' + (current.r+1) + ' 排' + ZONE_NAMES[current.z] + '區這組移出後將沒有學生。\n是否確定刪除空組別？\n\n確定：刪除空組並重新編號。\n取消：保留空組。學生仍會移到新組，座位不變。');
   saveAwardReorder(date, saved => {
     const groups = awardGroupData(name, true, date, saved);
     const source = groups.find(g => g.id === from);
     const identity = groupIdentity(member.data);
     if (!source?.members.some(m => m.key === member.key && groupIdentity(m.data) === identity)
-        || !groups.some(g => g.id === to)) return null;
+        || (source.members.length === 1) !== last
+        || !groups.some(g => g.id === to && (g.members.length || !g.deleted))) return null;
     const moves = {...groupMoves(saved)};
     if (to === member.home) delete moves[member.key];
     else moves[member.key] = { identity, to };
+    setEmptyGroupDeleted(moves,groups,from,remove);
+    setEmptyGroupDeleted(moves,groups,to,false);
     return { names:orderedAwardNames(date,saved), moves };
   }, '已調整頒獎分組，座位不變');
 }
@@ -694,7 +711,25 @@ function bindStudentMove(chip, container, groups, group, member, name) {
   };
 }
 function renderAwardGroups(container, name) {
-  const groups = awardGroupData(name,true);
+  const all = awardGroupData(name,true);
+  const groups = all.filter(g => g.members.length || !g.deleted);
+  if (groups.length < all.length && canWrite()) {
+    const date = currentDate;
+    const restore = document.createElement('button');
+    restore.type = 'button'; restore.className = 'tool-btn';
+    restore.textContent = '復原已刪除的空組（' + (all.length-groups.length) + '）';
+    restore.disabled = awardOrderSaving;
+    restore.onclick = () => {
+      if (!canWrite() || date !== currentDate || awardOrderSaving) return;
+      saveAwardReorder(date,saved => {
+        const latest = awardGroupData(name,true,date,saved);
+        const moves = {...groupMoves(saved)};
+        for (const g of latest) if (g.deleted && !g.members.length) setEmptyGroupDeleted(moves,latest,g.id,false);
+        return {names:orderedAwardNames(date,saved),moves};
+      },'已復原空組，學生分組不變');
+    };
+    container.appendChild(restore);
+  }
   let number = 0;
   for (const group of groups) group.label = group.members.length ? '第' + (++number) + '組' : '空組';
   groups.forEach(group => {
