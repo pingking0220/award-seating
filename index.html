@@ -233,6 +233,12 @@ body.name-only .student-name-label{display:inline;white-space:inherit;overflow:v
   body{background:#fff}
   #seating-outer{border:none}
 }
+.award-group-member.movable{touch-action:none;user-select:none;cursor:grab;color:var(--ink);font-weight:400;text-align:left}
+.award-group-member.movable::before{content:"⠿ ";color:var(--muted)}
+.award-group-member.moved{border-color:#6499d8;background:#eff6ff}
+.award-group-member.held{opacity:.5;cursor:grabbing}
+.award-group.drop-target{outline:2px solid #2876c9;background:#e8f3ff}
+.award-group-list .group-picker{display:block;max-width:100%;margin:6px 0;padding:6px}
 </style>
 </head>
 <body>
@@ -314,7 +320,7 @@ body.name-only .student-name-label{display:inline;white-space:inherit;overflow:v
   </div>
   <section id="award-order-panel" aria-labelledby="award-order-title">
     <h2 id="award-order-title">獎項與頒獎順序</h2>
-    <p>顯示目前日期各處室的獎項，相同獎項名稱（不論等第）合併。點選獎項可查看依同排同區劃分的學生分組。拖曳左側把手，或使用上下按鈕調整順序，結果會同步給所有同仁。</p>
+    <p>顯示目前日期各處室的獎項，相同獎項名稱（不論等第）合併。拖曳獎項左側把手或按上移、下移調整順序。展開獎項後，拖曳或點選學生即可在同一獎項內換組。分組會同步到簡報，實際座位不變。</p>
     <div id="award-order-list" aria-live="polite"></div>
   </section>
 </main>
@@ -345,7 +351,7 @@ body.name-only .student-name-label{display:inline;white-space:inherit;overflow:v
   <h2 id="slide-editor-title">預覽與修改頒獎簡報</h2>
   <div id="slide-editor-preview"></div>
   <div class="slip-actions" style="margin:10px 0"><button type="button" class="tool-btn" onclick="turnSlideEditor(-1)" id="slide-editor-prev">上一張</button><span id="slide-editor-count"></span><button type="button" class="tool-btn" onclick="turnSlideEditor(1)" id="slide-editor-next">下一張</button></div>
-  <p class="batch-note">同一排、同一區為一張。修改後按「儲存修改」，再下載簡報。</p>
+  <p class="batch-note">預設同排同區為一張，手動換組後依調整結果顯示。修改後按「儲存修改」，再下載簡報。</p>
   <div id="slide-editor-rows"></div>
   <div class="modal-btns"><button type="button" onclick="closeAwardSlideEditor()">關閉</button><button type="button" id="slide-editor-save" onclick="saveAwardSlideEditor()">儲存修改</button><button type="button" id="slide-editor-download" onclick="downloadAwardSlides()">下載簡報</button></div>
 </div></div>
@@ -594,34 +600,126 @@ function awardSequenceLabel(date, award) {
   return pos < 0 ? '未列入獎項順序' : '獎項順序第 ' + (pos + 1) + ' 項';
 }
 const expandedAwards = new Set();
-function awardGroupData(awardName) {
-  const groups = new Map();
-  Object.keys(seats).forEach(key => {
-    const d = seats[key];
-    if (!d || (d.award || '').trim() !== awardName || REMOVED_SEATS.has(key)) return;
-    const [r, z, s] = key.split('-').map(Number);
-    const groupKey = r + '-' + z;
-    if (!groups.has(groupKey)) groups.set(groupKey, { r: r, z: z, members: [] });
-    groups.get(groupKey).members.push({ key: key, s: s, data: d });
-  });
-  return Array.from(groups.values()).sort((a, b) => a.r - b.r || a.z - b.z).map(group => {
-    group.members.sort((a, b) => a.s - b.s);
-    return group;
-  });
+// Keep the original list of award names readable by older clients.
+// An optional final object stores date-specific exceptions by physical seat.
+function groupMoves(saved) {
+  const moves = saved?.at(-1)?.moves;
+  return moves && typeof moves === 'object' ? moves : {};
+}
+function groupIdentity(d) {
+  return JSON.stringify([d.dept, (d.award || '').trim(), d.classNo || '', d.name || '']);
+}
+function awardGroupData(awardName, includeEmpty = false, date = currentDate, saved = awardOrders[date]) {
+  const groups = new Map(), members = [], moves = groupMoves(saved);
+  for (const [key, data] of Object.entries(allData[date] || {})) {
+    if (!data || (data.award || '').trim() !== awardName || REMOVED_SEATS.has(key)) continue;
+    const [r,z,s] = key.split('-').map(Number), home = r + '-' + z;
+    if (!groups.has(home)) groups.set(home, { id:home, r, z, members:[] });
+    members.push({ key, data, r, z, s, home });
+  }
+  members.sort((a,b) => a.r-b.r || a.z-b.z || a.s-b.s);
+  for (const member of members) {
+    const move = moves[member.key];
+    const dest = move?.identity === groupIdentity(member.data) && groups.get(move.to);
+    (dest || groups.get(member.home)).members.push(member);
+  }
+  return [...groups.values()].filter(g => includeEmpty || g.members.length).sort((a,b) => a.r-b.r || a.z-b.z);
+}
+function changeStudentGroup(date, name, member, from, to) {
+  if (date !== currentDate || !canWrite() || awardOrderSaving || !awardOrderReady || from === to) return;
+  saveAwardReorder(date, saved => {
+    const groups = awardGroupData(name, true, date, saved);
+    const source = groups.find(g => g.id === from);
+    const identity = groupIdentity(member.data);
+    if (!source?.members.some(m => m.key === member.key && groupIdentity(m.data) === identity)
+        || !groups.some(g => g.id === to)) return null;
+    const moves = {...groupMoves(saved)};
+    if (to === member.home) delete moves[member.key];
+    else moves[member.key] = { identity, to };
+    return { names:orderedAwardNames(date,saved), moves };
+  }, '已調整頒獎分組，座位不變');
+}
+function bindStudentMove(chip, container, groups, group, member, name) {
+  const date = currentDate;
+  const move = to => changeStudentGroup(date,name,member,group.id,to);
+  chip.classList.add('movable');
+  chip.title = '拖到其他組，或點選後選擇組別';
+  let start, target, dragged = false;
+  function clear() {
+    target?.classList.remove('drop-target');
+    chip.classList.remove('held');
+    start = target = null;
+  }
+  function locate(e) {
+    target?.classList.remove('drop-target');
+    const box = document.elementFromPoint(e.clientX,e.clientY)?.closest('.award-group');
+    target = box && container.contains(box) && box.dataset.group !== group.id ? box : null;
+    target?.classList.add('drop-target');
+  }
+  chip.onpointerdown = e => {
+    if (e.button !== 0 || !e.isPrimary) return;
+    dragged = false;
+    start = {x:e.clientX,y:e.clientY,id:e.pointerId};
+    chip.setPointerCapture(e.pointerId);
+  };
+  chip.onpointermove = e => {
+    if (start?.id !== e.pointerId) return;
+    if (!dragged && Math.hypot(e.clientX-start.x,e.clientY-start.y)<5) return;
+    dragged = true;
+    chip.classList.add('held');
+    locate(e);
+    if (e.clientY < 50) window.scrollBy(0,-14);
+    else if (e.clientY > innerHeight-50) window.scrollBy(0,14);
+  };
+  chip.onpointerup = e => {
+    if (start?.id !== e.pointerId) return;
+    if (dragged) locate(e);
+    const to = target?.dataset.group;
+    clear();
+    if (to) move(to);
+  };
+  chip.onpointercancel = chip.onlostpointercapture = clear;
+  chip.onclick = e => {
+    if (dragged && e.detail) return;
+    container.querySelector('.group-picker')?.remove();
+    const picker = document.createElement('select');
+    picker.className = 'group-picker';
+    picker.setAttribute('aria-label',chip.textContent+' 換組');
+    picker.add(new Option('選擇要移入的組別…',''));
+    for (const g of groups) if (g !== group) picker.add(new Option(g.label + '｜' + (g.r+1) + '排' + ZONE_NAMES[g.z] + '區',g.id));
+    picker.onchange = () => { if (picker.value) move(picker.value); };
+    picker.onblur = () => picker.remove();
+    chip.after(picker);
+    picker.focus();
+  };
 }
 function renderAwardGroups(container, name) {
-  awardGroupData(name).forEach((group, index) => {
+  const groups = awardGroupData(name,true);
+  let number = 0;
+  for (const group of groups) group.label = group.members.length ? '第' + (++number) + '組' : '空組';
+  groups.forEach(group => {
     const box = document.createElement('section'); box.className = 'award-group';
     const title = document.createElement('div'); title.className = 'award-group-title';
-    title.textContent = name + ' 第' + (index + 1) + '組';
+    box.dataset.group = group.id;
+    title.textContent = name + ' ' + group.label;
     const meta = document.createElement('span'); meta.className = 'award-group-meta';
-    meta.textContent = '　｜　第 ' + (group.r + 1) + ' 排 ' + ZONE_NAMES[group.z] + '區　｜　' + group.members.length + ' 席';
+    meta.textContent = '　｜　原分組：第 ' + (group.r + 1) + ' 排 ' + ZONE_NAMES[group.z] + '區　｜　' + group.members.length + ' 人';
     title.appendChild(meta); box.appendChild(title);
     const members = document.createElement('div'); members.className = 'award-group-members';
+    if (!group.members.length) members.textContent = '可將學生拖回這裡，空組不會產生簡報。';
     group.members.forEach(member => {
-      const chip = document.createElement('div'); chip.className = 'award-group-member';
+      const movable = groups.length > 1 && canWrite() && !awardOrderSaving;
+      const chip = document.createElement(movable ? 'button' : 'div'); chip.className = 'award-group-member';
       const seat = document.createElement('span'); seat.className = 'member-seat';
-      seat.textContent = formatSeat(group.r, group.z, member.s) + '　';
+      seat.textContent = formatSeat(member.r, member.z, member.s) + '　';
+      if (group.id !== member.home) {
+        chip.classList.add('moved');
+        seat.textContent = '已換組 · ' + seat.textContent;
+      }
+      if (movable) {
+        chip.type = 'button';
+        bindStudentMove(chip,container,groups,group,member,name);
+      }
       chip.appendChild(seat);
       const person = document.createElement('span');
       person.textContent = (member.data.classNo ? member.data.classNo + ' ' : '') + (member.data.name || '未填姓名') + (studentSeatSequence[member.key] ? ' ' + studentSeatSequence[member.key] : '') + (member.data.grade ? '（' + member.data.grade + '）' : '');
@@ -680,21 +778,35 @@ function moveAward(name, direction) {
   };
   saveAwardReorder(date, reorder);
 }
-function saveAwardReorder(date, reorder) {
+function saveAwardReorder(date, reorder, message) {
+  function update(saved) {
+    const result = reorder(saved);
+    if (!result) return;
+    const names = Array.isArray(result) ? result : result.names;
+    const moves = Array.isArray(result) ? groupMoves(saved) : result.moves;
+    const active = Object.fromEntries(Object.entries(moves).filter(([key,m]) => {
+      const d = allData[date]?.[key];
+      return d && m?.identity === groupIdentity(d);
+    }));
+    return Object.keys(active).length ? [...names,{moves:active}] : names;
+  }
   if (awardOrderRef) {
     awardOrderSaving = true; renderAwardOrder();
     awardOrderRef.child(date).transaction(value => {
       let saved; try { saved = JSON.parse(value || '[]'); } catch (e) { saved = []; }
-      const names = reorder(saved); return names ? JSON.stringify(names) : undefined;
+      const names = update(saved); return names ? JSON.stringify(names) : undefined;
     }, (error, committed) => {
       awardOrderSaving = false; renderAll();
       if (error) showToast('儲存獎項順序失敗：' + writeErrMsg(error));
       else if (!committed) showToast('獎項清單已變更，請再試一次');
+      else if (message) showToast(message);
     }, false);
   } else {
-    const names = reorder(awardOrders[date]); if (!names) return;
-    awardOrders[date] = names;
-    try { localStorage.setItem(LS_AWARD_ORDER, JSON.stringify(awardOrders)); } catch (e) { showToast('無法儲存獎項順序'); }
+    const names = update(awardOrders[date]); if (!names) return;
+    const next = {...awardOrders,[date]:names};
+    try { localStorage.setItem(LS_AWARD_ORDER, JSON.stringify(next)); } catch (e) { showToast('無法儲存獎項順序'); return; }
+    awardOrders = next;
+    if (message) showToast(message);
     renderAll();
   }
 }
@@ -2464,14 +2576,14 @@ async function renderAwardSlideEditor(){
   const view=slideEditor,group=view.groups[view.index],award=editorAward(group);
   const {slideHtml}=await import('./slide-preview/preview.mjs');
   if(slideEditor!==view)return;
-  document.getElementById('slide-editor-preview').innerHTML=slideHtml(award);
+  document.getElementById('slide-editor-preview').innerHTML=slideHtml(award,null);
   document.getElementById('slide-editor-count').textContent='第 '+(view.index+1)+' / '+view.groups.length+' 張｜'+(group.r+1)+'排 '+ZONE_NAMES[group.z]+'區';
   document.getElementById('slide-editor-prev').disabled=view.index===0;
   document.getElementById('slide-editor-next').disabled=view.index===view.groups.length-1;
   const holder=document.getElementById('slide-editor-rows');holder.textContent='';
   const head=document.createElement('div');head.className='slide-edit-row slide-edit-head';
   ['座位','班級','姓名','獎項','等第'].forEach(text=>{const span=document.createElement('span');span.textContent=text;head.appendChild(span);});holder.appendChild(head);
-  group.members.sort((a,b)=>keyToRC(a.key).c-keyToRC(b.key).c).forEach(member=>{
+  group.members.forEach(member=>{
     const row=document.createElement('div');row.className='slide-edit-row';
     const [r,z,seat]=member.key.split('-').map(Number);const label=document.createElement('span');label.textContent=formatSeat(r,z,seat);row.appendChild(label);
     [['classNo','班級',20],['name','姓名',40],['award','獎項',40],['grade','等第',40]].forEach(([field,title,max])=>{
@@ -2483,7 +2595,7 @@ async function renderAwardSlideEditor(){
 async function updateSlideEditorPreview(){
   if(!slideEditor)return;
   const view=slideEditor,index=view.index,{slideHtml}=await import('./slide-preview/preview.mjs');
-  if(slideEditor===view && view.index===index)document.getElementById('slide-editor-preview').innerHTML=slideHtml(editorAward(view.groups[index]));
+  if(slideEditor===view && view.index===index)document.getElementById('slide-editor-preview').innerHTML=slideHtml(editorAward(view.groups[index]),null);
 }
 function turnSlideEditor(step){if(!slideEditor)return;slideEditor.index+=step;renderAwardSlideEditor();}
 async function saveAwardSlideEditor(){
@@ -2547,7 +2659,7 @@ function awardSlideRoster(date) {
   const groups = [];
   let skipped = 0;
   for (const name of orderedAwardNames(date, awardOrders[date])) {
-    awardGroupData(name).forEach((group, index) => {
+    awardGroupData(name,false,date).forEach((group, index) => {
       const students = group.members.map(({ data }) => ({
         className: (data.classNo || '').trim(),
         name: (data.name || '').trim(),
