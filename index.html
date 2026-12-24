@@ -248,6 +248,15 @@ body.name-only .student-name-label{display:inline;white-space:inherit;overflow:v
 .award-group-member.held{opacity:.5;cursor:grabbing}
 .award-group.drop-target{outline:2px solid #2876c9;background:#e8f3ff}
 .award-group-list .group-picker{display:block;max-width:100%;margin:6px 0;padding:6px}
+#consent-overlay .modal{width:min(740px,100%);font-size:14px}
+#consent-overlay p{line-height:1.65;margin:10px 0 14px;color:var(--muted)}
+#consent-files{display:block;width:100%;border:1px dashed var(--sel);background:var(--bg);border-radius:8px;margin-top:7px;padding:12px}
+#consent-preview{overflow:auto;max-height:34vh;margin:12px 0;line-height:1.7}
+#consent-preview table{width:100%;border-collapse:collapse;white-space:nowrap;text-align:center}
+#consent-preview th,#consent-preview td{padding:5px 8px;border-bottom:1px solid var(--line)}
+#consent-preview th{position:sticky;top:0;background:var(--bg)}
+#consent-save{background:var(--sel);color:white}
+#consent-save:disabled{opacity:.42;cursor:default}
 </style>
 </head>
 <body>
@@ -272,6 +281,7 @@ body.name-only .student-name-label{display:inline;white-space:inherit;overflow:v
   <button class="tool-btn" onclick="printClassSeatList()">列印班級座位清單</button>
   <button class="tool-btn" id="btn-name-mode" aria-pressed="false" onclick="toggleNameMode()">姓名模式</button>
   <button class="tool-btn" id="btn-overview" onclick="toggleOverview()">總覽模式</button>
+  <button class="tool-btn" type="button" id="btn-consent" style="display:none" onclick="openConsent()">簡報姓名授權</button>
   <button class="tool-btn" id="btn-members" style="display:none" onclick="showMembers()">成員管理</button>
   <a class="tool-btn" id="btn-guide" href="guide.html" target="_blank" rel="noopener" style="text-decoration:none">❓ 使用說明</a>
 </header>
@@ -461,6 +471,20 @@ body.name-only .student-name-label{display:inline;white-space:inherit;overflow:v
   <div class="modal-btns" style="margin-top:14px"><button onclick="closeHistory()">關閉</button></div>
 </div></div>
 
+<div class="overlay" id="consent-overlay"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="consent-title">
+  <h2 id="consent-title">簡報姓名授權</h2>
+  <div class="slip-actions">
+    <label for="consent-year">學年度</label><input type="number" id="consent-year" min="115" max="999" class="tool-btn" style="width:104px">
+    <select id="consent-half" aria-label="學期" class="tool-btn"><option value="1">第一學期</option><option value="2">第二學期</option></select>
+  </div>
+  <p id="consent-state" role="status"></p>
+  <label for="consent-files"><b>選擇授權彙整表（可多選）</b></label>
+  <input type="file" accept=".xlsx" multiple id="consent-files">
+  <p>每班一張工作表，請上傳該班完整名單。確認後只替換表內班級，其他班級不變。未匯入的班級沿用最近一期資料。</p>
+  <div id="consent-preview" aria-live="polite"></div>
+  <div class="modal-btns"><button type="button" id="consent-close" onclick="closeConsent()">關閉</button><button type="button" id="consent-save" disabled>確認更新</button></div>
+</div></div>
+
 <div class="overlay" id="members-overlay"><div class="modal" style="width:min(560px,100%)">
   <h2>成員管理（指派處室身分）</h2>
   <div style="font-size:13.5px;color:var(--muted);line-height:1.8;margin-bottom:12px">
@@ -515,6 +539,7 @@ body.name-only .student-name-label{display:inline;white-space:inherit;overflow:v
 <div id="move-ghost"></div>
 <div id="sel-bar"><span id="sel-count"></span><span class="sel-hint">拖曳橘框座位可整批移動</span><button class="sel-del" onclick="deleteSelected()">刪除</button><button onclick="clearSelection()">取消選取</button></div>
 
+<script src="consent.js"></script>
 <script>
 /* ============================================================
    Firebase 設定（多台電腦同步用）
@@ -1133,6 +1158,8 @@ function attachSeats() {
   }, err => { console.error(err); showToast('讀取資料失敗：' + (err.code || '')); });
 }
 function detachSeats() {
+  closeConsent();
+  document.getElementById('btn-consent').style.display='none';
   if (db && seatsAttached) { db.off(); awardOrderRef.off(); seatsAttached = false; }
   awardOrders = {}; awardOrderReady = false; bridgeSeatsReady = false;
   allData = {}; seats = {};
@@ -1157,6 +1184,7 @@ function applyRole() {
     else { btn.style.display = ''; btn.disabled = true; btn.classList.add('locked'); }
   });
   if (!isAdmin() && myRole && DEPT_META[myRole]) setDept(myRole, true);
+  document.getElementById('btn-consent').style.display = isAdmin() ? '' : 'none';
   document.getElementById('btn-members').style.display = isAdmin() ? '' : 'none';
   document.body.classList.toggle('norole', !myRole && !isAdmin());
   const banner = document.getElementById('role-banner');
@@ -2043,18 +2071,13 @@ function maskedSlideName(value) {
   return (chars.length > 2 && compound.includes(pair) ? pair : chars[0]) + '同學';
 }
 async function slideNameAllowed(date,cls,name) {
-  if (!db || !canWrite() || !cls || !name || !/^\d{4}-\d\d-\d\d$/.test(date)) return false;
-  const year = Number(date.slice(0,4)), month = Number(date.slice(5,7));
-  const term = (year - 1911 - (month < 8 ? 1 : 0)) + (month === 1 || month >= 8 ? '-1' : '-2');
+  const code = normalizeClassLookup(cls);
+  if (!db || !canWrite() || !/^[1-6]\d{2}$/.test(code) || !name || !/^\d{4}-\d\d-\d\d$/.test(date)) return false;
   let timer;
   try {
-    const key = [term,normalizeClassLookup(cls),name.normalize('NFKC').trim()].join('|');
-    const bytes = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(key));
-    const digest = Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2,'0')).join('');
-    const ref = firebase.database().ref('slide_name_consent/' + term + '/' + digest);
     return await Promise.race([
-      ref.once('value').then(snap => snap.val() === true),
-      new Promise(resolve => { timer = setTimeout(() => resolve(false),5000); })
+      lookupConsent(date,code,name),
+      new Promise(resolve => { timer = setTimeout(() => resolve(false),6000); })
     ]);
   } catch { return false; }
   finally { clearTimeout(timer); }
@@ -2286,12 +2309,12 @@ const DEPT_BY_LABEL = { '教務處': 'edu', '學務處': 'stu', '輔導室': 'co
 let importQueue = [];
 let xlsxReady = false;
 
-function loadXLSX(cb) {
+function loadXLSX(cb, fail = () => showToast('元件載入失敗，請確認網路連線')) {
   if (xlsxReady || window.XLSX) { xlsxReady = true; cb(); return; }
   const s = document.createElement('script');
   s.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
   s.onload = () => { xlsxReady = true; cb(); };
-  s.onerror = () => showToast('元件載入失敗，請確認網路連線');
+  s.onerror = fail;
   document.head.appendChild(s);
 }
 
@@ -2772,7 +2795,7 @@ function showToast(msg) {
 }
 
 document.querySelectorAll('.overlay').forEach(o => {
-  o.addEventListener('click', e => { if (e.target === o) { closeModal(); closeRelease(); closeClearAll(); closeImport(); closeMembers(); closeDeptPick(); closeHistory(); closeAwardSlideEditor(); closeClassLookup(); } });
+  o.addEventListener('click', e => { if (e.target === o) { closeModal(); closeRelease(); closeClearAll(); closeImport(); closeConsent(); closeMembers(); closeDeptPick(); closeHistory(); closeAwardSlideEditor(); closeClassLookup(); } });
 });
 
 let slideEditor = null;

@@ -10,10 +10,19 @@
       }
     },
     "slide_name_consent": {
-      ".write": false,
       "$term": {
+        ".read": "auth != null && auth.token.email != null && auth.token.email_verified == true && auth.token.email.endsWith('@lsps.tp.edu.tw') && root.child('roles').child(auth.token.email.toLowerCase().replace('.', ',')).val() == 'admin'",
+        ".write": "auth != null && auth.token.email != null && auth.token.email_verified == true && auth.token.email.endsWith('@lsps.tp.edu.tw') && root.child('roles').child(auth.token.email.toLowerCase().replace('.', ',')).val() == 'admin' && $term.matches(/^[0-9]{3}-[12]$/)",
+        "_classes": {
+          "$class": {
+            "total": {
+              ".read": "auth != null && auth.token.email != null && auth.token.email_verified == true && auth.token.email.endsWith('@lsps.tp.edu.tw') && root.child('roles').child(auth.token.email.toLowerCase().replace('.', ',')).exists()"
+            }
+          }
+        },
         "$digest": {
-          ".read": "auth != null && auth.token.email != null && auth.token.email_verified == true && auth.token.email.endsWith('@lsps.tp.edu.tw') && root.child('roles').child(auth.token.email.toLowerCase().replace('.', ',')).exists()"
+          ".read": "$digest.matches(/^[a-f0-9]{64}$/) && auth != null && auth.token.email != null && auth.token.email_verified == true && auth.token.email.endsWith('@lsps.tp.edu.tw') && root.child('roles').child(auth.token.email.toLowerCase().replace('.', ',')).exists()",
+          ".validate": "$digest == '_classes' || ($digest.matches(/^[a-f0-9]{64}$/) && newData.val() == true)"
         }
       }
     },
