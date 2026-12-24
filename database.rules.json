@@ -9,6 +9,14 @@
         ".validate": "newData.val() == 'edu' || newData.val() == 'stu' || newData.val() == 'cou' || newData.val() == 'kin' || newData.val() == 'admin'"
       }
     },
+    "slide_name_consent": {
+      ".write": false,
+      "$term": {
+        "$digest": {
+          ".read": "auth != null && auth.token.email != null && auth.token.email_verified == true && auth.token.email.endsWith('@lsps.tp.edu.tw') && root.child('roles').child(auth.token.email.toLowerCase().replace('.', ',')).exists()"
+        }
+      }
+    },
     "award_seats": {
       ".read": "auth != null && auth.token.email != null && auth.token.email_verified == true && auth.token.email.endsWith('@lsps.tp.edu.tw')",
       "$date": {

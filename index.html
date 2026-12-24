@@ -363,6 +363,7 @@ body.name-only .student-name-label{display:inline;white-space:inherit;overflow:v
 
 <div class="overlay" id="award-slide-editor"><div class="modal" style="width:min(900px,100%)" role="dialog" aria-modal="true" aria-labelledby="slide-editor-title">
   <h2 id="slide-editor-title">預覽與修改頒獎簡報</h2>
+  <p class="batch-note">投影片只顯示已確認授權的全名，其餘以「姓＋同學」呈現。下方編輯欄保留原姓名。</p>
   <div id="slide-editor-preview"></div>
   <div class="slip-actions" style="margin:10px 0"><button type="button" class="tool-btn" onclick="turnSlideEditor(-1)" id="slide-editor-prev">上一張</button><span id="slide-editor-count"></span><button type="button" class="tool-btn" onclick="turnSlideEditor(1)" id="slide-editor-next">下一張</button></div>
   <p class="batch-note">不同獎項分開製作。同獎項預設同排同區一張，手動換組後依調整結果顯示。修改獎項後請按「儲存修改」，系統會重新分組並更新頁次。</p>
@@ -2032,8 +2033,42 @@ function pasteBatchColumns(event, source) {
 document.getElementById('batch-names').addEventListener('paste', event => pasteBatchColumns(event, 'name'));
 document.getElementById('batch-classes').addEventListener('paste', event => pasteBatchColumns(event, 'class'));
 
-let bookingPreviewPages = [], bookingPreviewIndex = 0;
+// Only slide copies pass through this filter. Seat records and edit inputs keep the original names.
+function maskedSlideName(value) {
+  const name = String(value || '').trim().replace(/^\d{3}班?\s*/, '');
+  if (!name) return value ? '同學' : '';
+  const chars = Array.from(name);
+  const pair = chars.slice(0,2).join('');
+  const compound = ['歐陽','司馬','諸葛','上官','夏侯','皇甫','慕容','司徒','司空','尉遲','公孫','令狐','宇文','長孫','端木','南宮','東方','西門','獨孤','范姜','張簡'];
+  return (chars.length > 2 && compound.includes(pair) ? pair : chars[0]) + '同學';
+}
+async function slideNameAllowed(date,cls,name) {
+  if (!db || !canWrite() || !cls || !name || !/^\d{4}-\d\d-\d\d$/.test(date)) return false;
+  const year = Number(date.slice(0,4)), month = Number(date.slice(5,7));
+  const term = (year - 1911 - (month < 8 ? 1 : 0)) + (month === 1 || month >= 8 ? '-1' : '-2');
+  let timer;
+  try {
+    const key = [term,normalizeClassLookup(cls),name.normalize('NFKC').trim()].join('|');
+    const bytes = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(key));
+    const digest = Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2,'0')).join('');
+    const ref = firebase.database().ref('slide_name_consent/' + term + '/' + digest);
+    return await Promise.race([
+      ref.once('value').then(snap => snap.val() === true),
+      new Promise(resolve => { timer = setTimeout(() => resolve(false),5000); })
+    ]);
+  } catch { return false; }
+  finally { clearTimeout(timer); }
+}
+async function slideStudents(students,date) {
+  return Promise.all(students.map(async student => {
+    const {className,name} = student;
+    const allowed = await slideNameAllowed(date,className,name);
+    return {...student, name:allowed ? name : maskedSlideName(name)};
+  }));
+}
+let bookingPreviewPages = [], bookingPreviewIndex = 0, bookingRequest = 0;
 async function showBookingPreview() {
+  const request = ++bookingRequest, date = currentDate;
   const award = (batchBookingContext ? document.getElementById('batch-award') : document.getElementById('f-award')).value.trim();
   const classNo = batchBookingContext ? batchBookingContext.classNo : document.getElementById('f-class').value.trim();
   const rows = batchBookingContext ? batchStudents() : [{name:document.getElementById('f-name').value.trim(), awardName:document.getElementById('f-grade').value.trim()}];
@@ -2047,17 +2082,18 @@ async function showBookingPreview() {
   const nonempty = [...groups.values()].filter(students=>students.length);
   if (!nonempty.length) { showToast('請先填寫學生姓名'); return; }
   const {slideHtml, paginateStudents} = await import('./slide-preview/preview.mjs');
-  if (!document.getElementById('overlay').classList.contains('show')) return;
+  const visibleGroups = await Promise.all(nonempty.map(students => slideStudents(students,date)));
+  if (request !== bookingRequest || date !== currentDate || !document.getElementById('overlay').classList.contains('show')) return;
   bookingPreviewPages = [];
   let incomplete = false;
-  nonempty.forEach((students,index) => {
+  visibleGroups.forEach((students,index) => {
     const graded = students.filter(student=>student.awardName).length;
     const type = graded ? 'competition' : 'general';
     if (graded && graded !== students.length) incomplete = true;
     const item = {title: awardGroupTitle(award || '獎項名稱',index+1,nonempty.length),students,type};
     paginateStudents(students,type).forEach((_,page)=>bookingPreviewPages.push(slideHtml(item,page)));
   });
-  document.getElementById('booking-preview-note').textContent = incomplete ? '部分學生尚未填寫等第，預覽以「請填獎項」標示。' : '版面依朝會工作台格式顯示。';
+  document.getElementById('booking-preview-note').textContent = incomplete ? '部分學生尚未填寫等第，預覽以「請填獎項」標示。' : '未確認姓名授權的學生會以「姓＋同學」顯示。';
   bookingPreviewIndex=0; renderBookingPreview();
   const section=document.getElementById('booking-preview'); section.hidden=false; section.scrollIntoView({behavior:'smooth',block:'start'});
 }
@@ -2070,9 +2106,10 @@ function renderBookingPreview() {
 document.getElementById('booking-preview-button').addEventListener('click',()=>showBookingPreview().catch(()=>showToast('無法載入簡報預覽，請稍後再試')));
 document.getElementById('booking-preview-prev').addEventListener('click',()=>{bookingPreviewIndex--;renderBookingPreview();});
 document.getElementById('booking-preview-next').addEventListener('click',()=>{bookingPreviewIndex++;renderBookingPreview();});
-document.getElementById('overlay').addEventListener('input',()=>{document.getElementById('booking-preview').hidden=true;});
+document.getElementById('overlay').addEventListener('input',()=>{bookingRequest++;document.getElementById('booking-preview').hidden=true;});
 
 function closeModal() {
+  bookingRequest++;
   document.getElementById('overlay').classList.remove('show');
   pendingSeats = [];
   batchBookingContext = null;
@@ -2767,7 +2804,7 @@ function makeAwardSlide(group) {
   const type = students.some(student => student.awardName) ? 'competition' : 'general';
   return {title:group.title,type,students};
 }
-function editorSlideHtml(group,slideHtml) {
+async function editorSlideHtml(group,slideHtml,date) {
   // The award can be edited per student. Keep drafts separate until saving rebuilds the full roster.
   const drafts = new Map();
   for (const member of group.members) {
@@ -2775,18 +2812,18 @@ function editorSlideHtml(group,slideHtml) {
     if (!drafts.has(name)) drafts.set(name,[]);
     drafts.get(name).push(member);
   }
-  return [...drafts].map(([name,members]) => {
+  const html = await Promise.all([...drafts].map(async ([name,members]) => {
     const slide = makeAwardSlide({...group,members});
     if (name !== group.name) slide.title = name || '請填寫獎項名稱';
+    slide.students = await slideStudents(slide.students,date);
     return slideHtml(slide,null);
-  }).join('');
+  }));
+  return html.join('');
 }
 async function renderAwardSlideEditor(){
   if(!slideEditor)return;
   const view=slideEditor,group=view.groups[view.index];
-  const {slideHtml}=await import('./slide-preview/preview.mjs');
-  if(slideEditor!==view || view.groups[view.index]!==group)return;
-  document.getElementById('slide-editor-preview').innerHTML=editorSlideHtml(group,slideHtml);
+  const preview = updateSlideEditorPreview();
   document.getElementById('slide-editor-count').textContent='第 '+(view.index+1)+' / '+view.groups.length+' 張｜'+(group.r+1)+'排 '+ZONE_NAMES[group.z]+'區';
   document.getElementById('slide-editor-prev').disabled=view.index===0;
   document.getElementById('slide-editor-next').disabled=view.index===view.groups.length-1;
@@ -2801,11 +2838,17 @@ async function renderAwardSlideEditor(){
       input.disabled=!canEditDept(member.data.dept);input.addEventListener('input',()=>{member.data[field]=input.value;view.dirty=true;document.getElementById('slide-editor-download').disabled=true;updateSlideEditorPreview();});row.appendChild(input);
     });holder.appendChild(row);
   });
+  await preview;
 }
 async function updateSlideEditorPreview(){
   if(!slideEditor)return;
-  const view=slideEditor,index=view.index,{slideHtml}=await import('./slide-preview/preview.mjs');
-  if(slideEditor===view && view.index===index)document.getElementById('slide-editor-preview').innerHTML=editorSlideHtml(view.groups[index],slideHtml);
+  const view=slideEditor, group=view.groups[view.index], request=Symbol();
+  view.previewRequest=request;
+  const holder=document.getElementById('slide-editor-preview');
+  holder.textContent='正在確認姓名授權…';
+  const {slideHtml}=await import('./slide-preview/preview.mjs');
+  const html=await editorSlideHtml(group,slideHtml,view.date);
+  if(slideEditor===view && view.previewRequest===request) holder.innerHTML=html;
 }
 function turnSlideEditor(step){if(!slideEditor)return;slideEditor.index+=step;renderAwardSlideEditor();}
 async function saveAwardSlideEditor(){
@@ -2843,7 +2886,11 @@ async function downloadAwardSlides() {
   try {
     const [module,response]=await Promise.all([import('./slide-preview/award-export.bundle.mjs'),fetch('./slide-preview/award-template.pptx')]);
     if(!response.ok)throw new Error('簡報版型載入失敗，請稍後再試');
-    const result=await module.generateAwardSlides(awards,await response.arrayBuffer());
+    const displayAwards=await Promise.all(awards.map(async award => ({
+      ...award,students:await slideStudents(award.students,date)
+    })));
+    if (date !== currentDate || !canWrite()) throw new Error('場次或登入狀態已變更，請重新下載');
+    const result=await module.generateAwardSlides(displayAwards,await response.arrayBuffer());
     const url=URL.createObjectURL(new Blob([result.bytes],{type:'application/vnd.openxmlformats-officedocument.presentationml.presentation'}));
     const link=document.createElement('a');link.href=url;link.download=date+'_頒獎簡報.pptx';link.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
     showToast('已產生 '+result.slideCount+' 頁頒獎簡報');
