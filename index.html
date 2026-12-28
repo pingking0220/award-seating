@@ -616,12 +616,14 @@ function isAdmin() { return myRole === 'admin'; }
 function canEditDept(d) { return isAdmin() || myRole === d; }
 /* 雲端模式下，尚未選處室的帳號只能檢視（單機模式不受限） */
 function hasEditRole() { return !db || isAdmin() || !!myRole; }
+let teamRef = null, trainingMember = false;
+function canLockCeremony() { return myRole === 'stu' && trainingMember; }
 function isLocked(date=currentDate) { return ceremonyLocks[date] === true; }
 function canWrite(date=currentDate) { return locksReady && !isLocked(date) && hasEditRole(); }
 function renderCeremonyLock() {
   const locked = isLocked(), blocked = !locksReady || locked;
   const button = document.getElementById('ceremony-lock');
-  button.hidden = !hasEditRole();
+  button.hidden = !canLockCeremony();
   button.disabled = !locksReady || lockSaving || awardOrderSaving;
   button.textContent = locked ? '解除鎖定' : '鎖定本場次';
   document.getElementById('lock-date').textContent = currentDate;
@@ -639,7 +641,7 @@ function renderCeremonyLock() {
   }
 }
 async function toggleCeremonyLock() {
-  if (!hasEditRole() || !locksReady || lockSaving || awardOrderSaving) return;
+  if (!canLockCeremony() || !locksReady || lockSaving || awardOrderSaving) return;
   const date = currentDate, locked = isLocked(date);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
   if (locked && !confirm('解除 '+date+' 的鎖定，讓同仁重新編輯此場次？')) return;
@@ -1171,6 +1173,9 @@ function signIn() {
 function signOutUser() { if (auth) auth.signOut(); }
 
 function handleAuth(user) {
+  if (teamRef) teamRef.off();
+  teamRef = null;
+  trainingMember = false;
   if (!user) { myRole = null; myEmail = ''; detachSeats(); showLoginGate(); setSync(false); updateUserPill(null); return; }
   myEmail = (user.email || '').toLowerCase();
   if (!myEmail.endsWith('@' + SCHOOL_DOMAIN)) {
@@ -1179,6 +1184,18 @@ function handleAuth(user) {
     return;
   }
   myEmailKey = emailToKey(myEmail);
+  const membership = firebase.database().ref('training_team').child(myEmailKey);
+  teamRef = membership;
+  membership.on('value',snap => {
+    if (teamRef !== membership) return;
+    trainingMember = snap.val() === true;
+    updateUserPill(user);
+    renderCeremonyLock();
+  }, () => {
+    if (teamRef !== membership) return;
+    trainingMember = false;
+    renderCeremonyLock();
+  });
   rolesRef.child(myEmailKey).once('value')
     .then(snap => { myRole = snap.val() || null; onSignedIn(user); })
     .catch(() => { myRole = null; onSignedIn(user); });
@@ -1237,7 +1254,7 @@ function updateUserPill(user) {
   const pill = document.getElementById('user-pill');
   if (!user) { pill.style.display = 'none'; return; }
   document.getElementById('user-email').textContent = myEmail;
-  document.getElementById('user-role').textContent = isAdmin() ? '管理者' : (myRole ? DEPT_META[myRole].label : '未指派');
+  document.getElementById('user-role').textContent = isAdmin() ? '管理者' : (canLockCeremony() ? '學務處・訓育組' : (myRole ? DEPT_META[myRole].label : '未指派'));
   pill.style.display = '';
 }
 
