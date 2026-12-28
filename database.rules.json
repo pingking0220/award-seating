@@ -26,11 +26,18 @@
         }
       }
     },
+    "ceremony_locks": {
+      ".read": "auth != null && auth.token.email != null && auth.token.email_verified == true && auth.token.email.endsWith('@lsps.tp.edu.tw')",
+      "$date": {
+        ".write": "auth != null && auth.token.email != null && auth.token.email_verified == true && auth.token.email.endsWith('@lsps.tp.edu.tw') && (root.child('roles').child(auth.token.email.toLowerCase().replace('.', ',')).val() == 'admin' || root.child('roles').child(auth.token.email.toLowerCase().replace('.', ',')).val() == 'edu' || root.child('roles').child(auth.token.email.toLowerCase().replace('.', ',')).val() == 'stu' || root.child('roles').child(auth.token.email.toLowerCase().replace('.', ',')).val() == 'cou' || root.child('roles').child(auth.token.email.toLowerCase().replace('.', ',')).val() == 'kin') && $date.matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/)",
+        ".validate": "newData.val() == true"
+      }
+    },
     "award_seats": {
       ".read": "auth != null && auth.token.email != null && auth.token.email_verified == true && auth.token.email.endsWith('@lsps.tp.edu.tw')",
       "$date": {
         "$seat": {
-          ".write": "auth != null && auth.token.email != null && auth.token.email_verified == true && auth.token.email.endsWith('@lsps.tp.edu.tw') && ( root.child('roles').child(auth.token.email.toLowerCase().replace('.', ',')).val() == 'admin' || (newData.exists() && newData.child('dept').val() == root.child('roles').child(auth.token.email.toLowerCase().replace('.', ',')).val() && (!data.exists() || data.child('dept').val() == root.child('roles').child(auth.token.email.toLowerCase().replace('.', ',')).val())) || (!newData.exists() && data.child('dept').val() == root.child('roles').child(auth.token.email.toLowerCase().replace('.', ',')).val()) )",
+          ".write": "!root.child('ceremony_locks').child($date).exists() && auth != null && auth.token.email != null && auth.token.email_verified == true && auth.token.email.endsWith('@lsps.tp.edu.tw') && ( root.child('roles').child(auth.token.email.toLowerCase().replace('.', ',')).val() == 'admin' || (newData.exists() && newData.child('dept').val() == root.child('roles').child(auth.token.email.toLowerCase().replace('.', ',')).val() && (!data.exists() || data.child('dept').val() == root.child('roles').child(auth.token.email.toLowerCase().replace('.', ',')).val())) || (!newData.exists() && data.child('dept').val() == root.child('roles').child(auth.token.email.toLowerCase().replace('.', ',')).val()) )",
           ".validate": "newData.hasChildren(['dept'])",
           "dept": {
             ".validate": "newData.val() == 'edu' || newData.val() == 'stu' || newData.val() == 'cou' || newData.val() == 'kin'"
@@ -140,7 +147,7 @@
     "award_order": {
       ".read": "auth != null && auth.token.email != null && auth.token.email_verified == true && auth.token.email.endsWith('@lsps.tp.edu.tw')",
       "$date": {
-        ".write": "auth != null && auth.token.email != null && auth.token.email_verified == true && auth.token.email.endsWith('@lsps.tp.edu.tw') && (root.child('roles').child(auth.token.email.toLowerCase().replace('.', ',')).val() == 'admin' || root.child('roles').child(auth.token.email.toLowerCase().replace('.', ',')).val() == 'edu' || root.child('roles').child(auth.token.email.toLowerCase().replace('.', ',')).val() == 'stu' || root.child('roles').child(auth.token.email.toLowerCase().replace('.', ',')).val() == 'cou' || root.child('roles').child(auth.token.email.toLowerCase().replace('.', ',')).val() == 'kin')",
+        ".write": "!root.child('ceremony_locks').child($date).exists() && auth != null && auth.token.email != null && auth.token.email_verified == true && auth.token.email.endsWith('@lsps.tp.edu.tw') && (root.child('roles').child(auth.token.email.toLowerCase().replace('.', ',')).val() == 'admin' || root.child('roles').child(auth.token.email.toLowerCase().replace('.', ',')).val() == 'edu' || root.child('roles').child(auth.token.email.toLowerCase().replace('.', ',')).val() == 'stu' || root.child('roles').child(auth.token.email.toLowerCase().replace('.', ',')).val() == 'cou' || root.child('roles').child(auth.token.email.toLowerCase().replace('.', ',')).val() == 'kin')",
         ".validate": "$date.matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/) && newData.isString() && newData.val().length <= 40000"
       }
     },
