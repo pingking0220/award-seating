@@ -105,6 +105,31 @@ header button:disabled,#ceremony-lock:disabled{opacity:.5;cursor:not-allowed}
 #summary,#release-info{font-size:14.5px;color:var(--ink);margin-bottom:18px;line-height:1.9}
 #summary b,#release-info b{font-weight:700}
 #batch-booking[hidden]{display:none}
+#class-lookup-overlay .modal{width:min(780px,100%);max-height:94dvh;outline:none}
+.lookup-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#class-lookup-title{margin:0;font-size:20px}
+.lookup-layout{display:grid;grid-template-columns:245px minmax(0,1fr);gap:22px}
+#class-lookup-input{font:inherit;text-align:center;font-size:24px;font-weight:700;letter-spacing:.08em;width:100%;padding:8px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+#class-lookup-input::placeholder{font-size:16px;font-weight:400}
+#class-keypad{margin-top:10px;display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+#class-keypad button{height:54px;touch-action:manipulation;cursor:pointer;font:600 23px system-ui;color:var(--ink);background:white;border:1px solid var(--line);border-radius:10px;box-shadow:0 2px 0 var(--line)}
+#class-keypad .lookup-edit{background:var(--bg);font-size:16px}
+#class-keypad .lookup-enter{grid-column:1/-1;background:#206bb6;border-color:#206bb6;color:white;font-size:17px;box-shadow:0 2px 0 #184c83}
+#class-keypad button:hover{border-color:var(--sel)}
+#class-keypad button:active{transform:translateY(2px);box-shadow:none}
+.lookup-output{display:flex;flex-direction:column;min-height:0;height:374px}
+#class-lookup-count{font-size:15px;font-weight:600;color:var(--edu-tx);margin:0 0 6px}
+#class-lookup-results{overflow-y:auto;max-height:350px;overscroll-behavior:contain}
+#class-lookup-results:empty{flex:1;background:var(--bg);border-radius:10px}
+@media(max-width:670px){
+  #class-lookup-overlay{padding:10px}
+  #class-lookup-overlay .modal{padding:16px}
+  .lookup-layout{grid-template-columns:minmax(0,1fr);gap:14px}
+  #class-keypad{gap:6px;margin-top:7px}
+  #class-keypad button{height:clamp(42px,6.3dvh,52px)}
+  .lookup-output{height:clamp(132px,calc(90dvh - 465px),350px)}
+  #class-lookup-results{flex:1;min-height:0}
+}
 .class-result{border:1px solid var(--line);border-radius:9px;margin:8px 0;padding:10px 12px}
 .class-result-name{font-weight:700;font-size:15px}
 .class-result-seat{font-size:14px;line-height:1.7;margin-top:4px;overflow-wrap:anywhere}
@@ -415,15 +440,31 @@ body.name-only .student-name-label{display:inline;white-space:inherit;overflow:v
   </div>
 </div></div>
 
-<div class="overlay" id="class-lookup-overlay"><div class="modal" style="width:min(600px,100%)" role="dialog" aria-modal="true" aria-labelledby="class-lookup-title">
-  <h2 id="class-lookup-title">查詢班級座位</h2>
+<div class="overlay" id="class-lookup-overlay"><div class="modal" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="class-lookup-title">
+  <div class="lookup-head">
+    <h2 id="class-lookup-title">查詢班級座位</h2>
+    <button type="button" class="tool-btn" onclick="closeClassLookup()">關閉</button>
+  </div>
   <p class="batch-note" id="class-lookup-date"></p>
-  <label class="batch-book-field" for="class-lookup-input">班級名稱</label>
-  <input id="class-lookup-input" type="search" list="class-lookup-options" placeholder="例如 501 或 501班" autocomplete="off" style="font:inherit;width:100%;padding:10px;border:1px solid var(--line);border-radius:8px">
-  <datalist id="class-lookup-options"></datalist>
-  <p id="class-lookup-count" class="batch-note" role="status" aria-live="polite"></p>
-  <div id="class-lookup-results"></div>
-  <div class="modal-btns" style="margin-top:16px"><button type="button" onclick="closeClassLookup()">關閉</button></div>
+  <div class="lookup-layout">
+    <div>
+      <input id="class-lookup-input" aria-label="班級名稱" type="search" list="class-lookup-options" placeholder="輸入班級，例如 501" autocomplete="off" enterkeyhint="search">
+      <datalist id="class-lookup-options"></datalist>
+      <div id="class-keypad" role="group" aria-label="班級數字鍵盤">
+        <button type="button">1</button><button type="button">2</button><button type="button">3</button>
+        <button type="button">4</button><button type="button">5</button><button type="button">6</button>
+        <button type="button">7</button><button type="button">8</button><button type="button">9</button>
+        <button type="button" class="lookup-edit" data-key="Clear">清除</button>
+        <button type="button">0</button>
+        <button type="button" class="lookup-edit" data-key="Backspace" aria-label="退格，刪除最後一碼">⌫ 退格</button>
+        <button type="button" class="lookup-enter" data-key="Enter">ENTER　查詢</button>
+      </div>
+    </div>
+    <div class="lookup-output">
+      <p id="class-lookup-count" role="status" aria-live="polite"></p>
+      <div id="class-lookup-results"></div>
+    </div>
+  </div>
 </div></div>
 
 <div class="overlay" id="slips-overlay"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="slips-title">
@@ -2656,7 +2697,11 @@ function applyImport() {
 function normalizeClassLookup(value) {
   return String(value || '').normalize('NFKC').trim().replace(/\s+/g, '').replace(/班$/, '');
 }
+let lookupConfirmed = false;
+const lookupDialog = document.querySelector('#class-lookup-overlay .modal');
+const lookupInput = document.getElementById('class-lookup-input');
 function openClassLookup() {
+  lookupConfirmed = false;
   const input=document.getElementById('class-lookup-input');
   input.value='';
   const options=document.getElementById('class-lookup-options'); options.textContent='';
@@ -2664,7 +2709,9 @@ function openClassLookup() {
   classes.sort(new Intl.Collator('zh-Hant',{numeric:true}).compare);
   classes.forEach(value=>{const option=document.createElement('option');option.value=value;options.appendChild(option);});
   document.getElementById('class-lookup-overlay').classList.add('show');
-  renderClassLookup(); input.focus();
+  renderClassLookup();
+  lookupDialog.scrollTop=0;
+  lookupDialog.focus({preventScroll:true});
 }
 function closeClassLookup(){document.getElementById('class-lookup-overlay').classList.remove('show');}
 function renderClassLookup(){
@@ -2672,7 +2719,7 @@ function renderClassLookup(){
   const holder=document.getElementById('class-lookup-results'); holder.textContent='';
   document.getElementById('class-lookup-date').textContent='典禮日期 '+currentDate+'，查詢全部處室。';
   const count=document.getElementById('class-lookup-count');
-  if(!query){count.textContent='請輸入班級名稱。';return;}
+  if(!query){count.textContent='請直接按數字鍵輸入班級。';return;}
   const students=new Map();
   Object.keys(seats).forEach(key=>{
     const data=seats[key];
@@ -2681,8 +2728,8 @@ function renderClassLookup(){
     if(!students.has(name))students.set(name,[]);
     students.get(name).push({key,data});
   });
-  if(!students.size){count.textContent='查無此班已填寫姓名的座位資料。';return;}
-  count.textContent='共 '+students.size+' 位學生，'+[...students.values()].reduce((n,items)=>n+items.length,0)+' 筆座位。';
+  if(!students.size){count.textContent=!lookupConfirmed && /^\d{1,2}$/.test(query) ? '請繼續輸入班級。' : '查無此班已填寫姓名的座位資料。';return;}
+  count.textContent=query+' 班，共 '+students.size+' 位學生，'+[...students.values()].reduce((n,items)=>n+items.length,0)+' 筆座位。';
   const collator=new Intl.Collator('zh-Hant',{numeric:true});
   [...students.entries()].sort((a,b)=>collator.compare(a[0],b[0])).forEach(([name,items])=>{
     const card=document.createElement('section');card.className='class-result';
@@ -2695,7 +2742,41 @@ function renderClassLookup(){
     });holder.appendChild(card);
   });
 }
-document.getElementById('class-lookup-input').addEventListener('input',renderClassLookup);
+function lookupKey(key) {
+  if (key === 'Enter') {
+    lookupConfirmed = !!normalizeClassLookup(lookupInput.value);
+  } else {
+    if (key === 'Clear') lookupInput.value='';
+    else if (key === 'Backspace') lookupInput.value=lookupInput.value.slice(0,-1);
+    else lookupInput.value=(lookupConfirmed ? '' : lookupInput.value)+key;
+    lookupConfirmed=false;
+  }
+  renderClassLookup();
+  document.getElementById('class-lookup-results').scrollTop=0;
+  if (key === 'Enter' && lookupConfirmed) {
+    document.getElementById('class-lookup-count').scrollIntoView({block:'nearest'});
+  }
+}
+document.getElementById('class-keypad').addEventListener('click',e=>{
+  const button=e.target.closest('button');
+  if (!button) return;
+  lookupKey(button.dataset.key || button.textContent);
+  if (e.detail) lookupDialog.focus({preventScroll:true});
+});
+lookupInput.addEventListener('input',()=>{lookupConfirmed=false;renderClassLookup();});
+lookupDialog.addEventListener('keydown',e=>{
+  if (e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return;
+  if (e.key === 'Escape') {e.preventDefault();closeClassLookup();return;}
+  if (e.key === 'Enter') {
+    if (e.target.tagName==='BUTTON') return;
+    e.preventDefault();
+    lookupDialog.focus({preventScroll:true});
+    lookupKey('Enter');
+  } else if (e.target!==lookupInput && (/^[0-9]$/.test(e.key) || e.key==='Backspace' || e.key==='Delete')) {
+    e.preventDefault();
+    lookupKey(e.key==='Delete' ? 'Clear' : e.key);
+  }
+});
 
 function printClassSeatList() {
   if (!awardOrderReady) { showToast('獎項順序載入中，請稍後再試'); return; }
