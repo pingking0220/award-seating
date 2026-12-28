@@ -618,12 +618,15 @@ function canEditDept(d) { return isAdmin() || myRole === d; }
 function hasEditRole() { return !db || isAdmin() || !!myRole; }
 let teamRef = null, trainingMember = false;
 function canLockCeremony() { return myRole === 'stu' && trainingMember; }
+function canToggleCeremony(locked) {
+  return canLockCeremony() || (locked && isAdmin() && myEmail === ADMIN_LABEL);
+}
 function isLocked(date=currentDate) { return ceremonyLocks[date] === true; }
 function canWrite(date=currentDate) { return locksReady && !isLocked(date) && hasEditRole(); }
 function renderCeremonyLock() {
   const locked = isLocked(), blocked = !locksReady || locked;
   const button = document.getElementById('ceremony-lock');
-  button.hidden = !canLockCeremony();
+  button.hidden = !canToggleCeremony(locked);
   button.disabled = !locksReady || lockSaving || awardOrderSaving;
   button.textContent = locked ? '解除鎖定' : '鎖定本場次';
   document.getElementById('lock-date').textContent = currentDate;
@@ -641,8 +644,8 @@ function renderCeremonyLock() {
   }
 }
 async function toggleCeremonyLock() {
-  if (!canLockCeremony() || !locksReady || lockSaving || awardOrderSaving) return;
   const date = currentDate, locked = isLocked(date);
+  if (!canToggleCeremony(locked) || !locksReady || lockSaving || awardOrderSaving) return;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
   if (locked && !confirm('解除 '+date+' 的鎖定，讓同仁重新編輯此場次？')) return;
   lockSaving = true;
