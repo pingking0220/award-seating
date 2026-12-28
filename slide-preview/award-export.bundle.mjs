@@ -2498,7 +2498,7 @@ function fillAward(doc, award, students) {
     else {
       row.setAttribute("h", height);
       direct(row, A, "tc").forEach((cell, j) => {
-        const s = students[award.type === "competition" ? i : i * cols + j], text = s ? award.type === "competition" ? [`${s.className} ${s.name}`, "\u69AE\u7372", s.awardName][j] : `${s.className} ${s.name}` : "", body = first(cell, A, "txBody");
+        const s = students[award.type === "competition" ? i : i * cols + j], text = s ? award.type === "competition" ? [`${s.className} ${s.name}`.trim(), "\u69AE\u7372", s.awardName][j] : `${s.className} ${s.name}`.trim() : "", body = first(cell, A, "txBody");
         setText(body, text);
         const width = Number(nodes(table, A, "gridCol")[j].getAttribute("w")), pr = first(body, A, "rPr"), tcPr = first(cell, A, "tcPr"), margins = Number(tcPr?.getAttribute("marL") || 91440) + Number(tcPr?.getAttribute("marR") || 91440), size = fittedFontSize(text, Number(pr?.getAttribute("sz") || 3200) / 100 * fontScale, width, margins);
         if (pr) pr.setAttribute("sz", Math.round(size * 100));

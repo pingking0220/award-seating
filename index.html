@@ -363,7 +363,7 @@ body.name-only .student-name-label{display:inline;white-space:inherit;overflow:v
   <div id="summary"></div>
   <div id="batch-booking" hidden>
     <label class="batch-book-field">獎項名稱（所有選取座位共用）<input id="batch-award" maxlength="40" type="text"></label>
-    <p class="batch-note">每行填一筆，三欄相同行數會對應同一個座位。班級未填時，可從姓名前的三碼班級辨識，例如 501 周向麟。座位依前排到後排、每排由左到右排列。</p>
+    <p class="batch-note">每行填一筆，三欄相同行數會對應同一個座位。教師請在姓名後加「老師」或「教師」，班級可留空。班級未填時，可從姓名前的三碼班級辨識，例如 501 周向麟。座位依前排到後排、每排由左到右排列。</p>
     <div class="batch-seat-list" id="batch-seat-list"></div>
     <div class="batch-columns">
       <label>班級<textarea id="batch-classes" rows="8" spellcheck="false" placeholder="501&#10;502&#10;503"></textarea></label>
@@ -381,7 +381,7 @@ body.name-only .student-name-label{display:inline;white-space:inherit;overflow:v
 
 <div class="overlay" id="award-slide-editor"><div class="modal" style="width:min(900px,100%)" role="dialog" aria-modal="true" aria-labelledby="slide-editor-title">
   <h2 id="slide-editor-title">預覽與修改頒獎簡報</h2>
-  <p class="batch-note">投影片只顯示已確認授權的全名，其餘以「姓＋同學」呈現。下方編輯欄保留原姓名。</p>
+  <p class="batch-note">姓名以「老師」或「教師」結尾會顯示全名，班級可留空。學生未確認授權時以「姓＋同學」呈現。下方編輯欄保留原姓名。</p>
   <div id="slide-editor-preview"></div>
   <div class="slip-actions" style="margin:10px 0"><button type="button" class="tool-btn" onclick="turnSlideEditor(-1)" id="slide-editor-prev">上一張</button><span id="slide-editor-count"></span><button type="button" class="tool-btn" onclick="turnSlideEditor(1)" id="slide-editor-next">下一張</button></div>
   <p class="batch-note">不同獎項分開製作。同獎項預設同排同區一張，手動換組後依調整結果顯示。修改獎項後請按「儲存修改」，系統會重新分組並更新頁次。</p>
@@ -617,16 +617,15 @@ function canEditDept(d) { return isAdmin() || myRole === d; }
 /* 雲端模式下，尚未選處室的帳號只能檢視（單機模式不受限） */
 function hasEditRole() { return !db || isAdmin() || !!myRole; }
 let teamRef = null, trainingMember = false;
-function canLockCeremony() { return myRole === 'stu' && trainingMember; }
-function canToggleCeremony(locked) {
-  return canLockCeremony() || (locked && isAdmin() && myEmail === ADMIN_LABEL);
+function canLockCeremony() {
+  return (myRole === 'stu' && trainingMember) || (isAdmin() && myEmail === ADMIN_LABEL);
 }
 function isLocked(date=currentDate) { return ceremonyLocks[date] === true; }
 function canWrite(date=currentDate) { return locksReady && !isLocked(date) && hasEditRole(); }
 function renderCeremonyLock() {
   const locked = isLocked(), blocked = !locksReady || locked;
   const button = document.getElementById('ceremony-lock');
-  button.hidden = !canToggleCeremony(locked);
+  button.hidden = !canLockCeremony();
   button.disabled = !locksReady || lockSaving || awardOrderSaving;
   button.textContent = locked ? '解除鎖定' : '鎖定本場次';
   document.getElementById('lock-date').textContent = currentDate;
@@ -645,7 +644,7 @@ function renderCeremonyLock() {
 }
 async function toggleCeremonyLock() {
   const date = currentDate, locked = isLocked(date);
-  if (!canToggleCeremony(locked) || !locksReady || lockSaving || awardOrderSaving) return;
+  if (!canLockCeremony() || !locksReady || lockSaving || awardOrderSaving) return;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
   if (locked && !confirm('解除 '+date+' 的鎖定，讓同仁重新編輯此場次？')) return;
   lockSaving = true;
@@ -2174,9 +2173,13 @@ async function slideNameAllowed(date,cls,name) {
   } catch { return false; }
   finally { clearTimeout(timer); }
 }
+function isTeacherName(name) {
+  return /.+(?:老師|教師)$/.test(String(name || '').trim());
+}
 async function slideStudents(students,date) {
   return Promise.all(students.map(async student => {
     const {className,name} = student;
+    if (isTeacherName(name)) return {...student,teacher:true};
     const allowed = await slideNameAllowed(date,className,name);
     return {...student, name:allowed ? name : maskedSlideName(name)};
   }));
@@ -2208,7 +2211,7 @@ async function showBookingPreview() {
     const item = {title: awardGroupTitle(award || '獎項名稱',index+1,nonempty.length),students,type};
     paginateStudents(students,type).forEach((_,page)=>bookingPreviewPages.push(slideHtml(item,page)));
   });
-  document.getElementById('booking-preview-note').textContent = incomplete ? '部分學生尚未填寫等第，預覽以「請填獎項」標示。' : '未確認姓名授權的學生會以「姓＋同學」顯示。';
+  document.getElementById('booking-preview-note').textContent = incomplete ? '部分學生尚未填寫等第，預覽以「請填獎項」標示。' : '教師顯示全名，未確認授權的學生以「姓＋同學」顯示。';
   bookingPreviewIndex=0; renderBookingPreview();
   const section=document.getElementById('booking-preview'); section.hidden=false; section.scrollIntoView({behavior:'smooth',block:'start'});
 }
@@ -2997,7 +3000,7 @@ async function downloadAwardSlides() {
   const awards = awardSlideGroups(date).map(makeAwardSlide);
   if (!awards.length) { showToast('此日期沒有可產生簡報的獎項名單'); return; }
   for (const {title,type,students} of awards) {
-    if (students.some(s => !s.className || !s.name)) { showToast(title + ' 缺少姓名或班級，請先補齊'); return; }
+    if (students.some(s => !s.name || (!s.className && !isTeacherName(s.name)))) { showToast(title + ' 缺少姓名或班級，請先補齊'); return; }
     if (type === 'competition' && students.some(s => !s.awardName)) { showToast(title + ' 的等第未填完整，請先補齊'); return; }
   }
   button.dataset.busy='true'; button.disabled=true; const original=button.textContent; button.textContent='簡報產生中…';
