@@ -137,6 +137,25 @@ header button:disabled,#ceremony-lock:disabled{opacity:.5;cursor:not-allowed}
 .slide-edit-row{display:grid;grid-template-columns:65px repeat(4,minmax(0,1fr));gap:6px;align-items:center;margin:6px 0}
 .slide-edit-row input{font:inherit;width:100%;min-width:0;padding:7px;border:1px solid var(--line);border-radius:6px}
 .slide-edit-head{font-size:12px;color:var(--muted)}
+#slide-nav{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:10px 0;font-size:14px}
+#slide-nav .tool-btn{padding:7px 12px;min-height:38px}
+#slide-nav button:disabled{opacity:.45;cursor:default}
+#slide-jump-form{display:flex;align-items:center;gap:7px}
+#slide-page{font:inherit;font-size:16px;font-weight:600;text-align:center;border:1px solid #aaa;border-radius:7px;height:38px;width:58px;color:var(--ink)}
+#slide-page:focus{outline:2px solid var(--sel);outline-offset:1px}
+#slide-nav #slide-jump{color:white;background:#206bb6;border-color:#206bb6}
+#slide-editor-count{margin-left:auto;color:#56544f}
+#slide-page-error{color:#a22b22;font-size:14px;margin:0 0 8px}
+@media(max-width:570px){
+  #award-slide-editor .modal{padding:14px}
+  #slide-nav{gap:6px;justify-content:space-between}
+  #slide-nav .tool-btn{padding:6px;font-size:13px}
+  #slide-jump-form{gap:4px}
+  #slide-page{width:45px}
+  #slide-editor-count{width:100%;text-align:center}
+  #award-slide-editor .modal-btns{flex-wrap:wrap;gap:5px}
+  #award-slide-editor .modal-btns button{padding:8px}
+}
 @media(max-width:600px){.slide-edit-row{grid-template-columns:55px repeat(2,minmax(0,1fr))}.slide-edit-head{display:none}.slide-edit-row input{font-size:14px}}
 .batch-book-field{display:flex;flex-direction:column;gap:5px;margin-bottom:12px;font-size:13px;color:var(--muted)}
 .batch-book-field input,.batch-columns textarea{font:inherit;padding:8px;border:1px solid var(--line);border-radius:7px;min-width:0;width:100%;color:var(--ink)}
@@ -407,8 +426,18 @@ body.name-only .student-name-label{display:inline;white-space:inherit;overflow:v
 <div class="overlay" id="award-slide-editor"><div class="modal" style="width:min(900px,100%)" role="dialog" aria-modal="true" aria-labelledby="slide-editor-title">
   <h2 id="slide-editor-title">預覽與修改頒獎簡報</h2>
   <p class="batch-note">姓名以「老師」或「教師」結尾會顯示全名，班級可留空。學生未確認授權時以「姓＋同學」呈現。下方編輯欄保留原姓名。</p>
+  <div id="slide-nav">
+    <button type="button" class="tool-btn" onclick="turnSlideEditor(-1)" id="slide-editor-prev">上一張</button>
+    <form id="slide-jump-form">
+      <input id="slide-page" type="text" inputmode="numeric" enterkeyhint="go" autocomplete="off" aria-label="跳至第幾張" aria-describedby="slide-page-error">
+      <span id="slide-total"></span>
+      <button class="tool-btn" type="submit" id="slide-jump">跳至</button>
+    </form>
+    <button type="button" class="tool-btn" onclick="turnSlideEditor(1)" id="slide-editor-next">下一張</button>
+    <span id="slide-editor-count" role="status"></span>
+  </div>
+  <p id="slide-page-error" role="alert" hidden></p>
   <div id="slide-editor-preview"></div>
-  <div class="slip-actions" style="margin:10px 0"><button type="button" class="tool-btn" onclick="turnSlideEditor(-1)" id="slide-editor-prev">上一張</button><span id="slide-editor-count"></span><button type="button" class="tool-btn" onclick="turnSlideEditor(1)" id="slide-editor-next">下一張</button></div>
   <p class="batch-note">不同獎項分開製作。同獎項預設同排同區一張，手動換組後依調整結果顯示。修改獎項後請按「儲存修改」，系統會重新分組並更新頁次。</p>
   <div id="slide-editor-rows"></div>
   <div class="modal-btns"><button type="button" onclick="closeAwardSlideEditor()">關閉</button><button type="button" id="slide-editor-save" onclick="saveAwardSlideEditor()">儲存修改</button><button type="button" id="slide-editor-download" onclick="downloadAwardSlides()">下載簡報</button></div>
@@ -2989,6 +3018,7 @@ async function openAwardSlideEditor() {
   slideEditor={date:currentDate,groups,index:0,dirty:false};
   document.getElementById('slide-editor-download').disabled=false;
   document.getElementById('award-slide-editor').classList.add('show');
+  document.querySelector('#award-slide-editor .modal').scrollTop=0;
   await renderAwardSlideEditor();
 }
 function closeAwardSlideEditor(){document.getElementById('award-slide-editor').classList.remove('show');slideEditor=null;}
@@ -3026,7 +3056,10 @@ async function renderAwardSlideEditor(){
   if(!slideEditor)return;
   const view=slideEditor,group=view.groups[view.index];
   const preview = updateSlideEditorPreview();
-  document.getElementById('slide-editor-count').textContent='第 '+(view.index+1)+' / '+view.groups.length+' 張｜'+(group.r+1)+'排 '+ZONE_NAMES[group.z]+'區';
+  slidePage.value=String(view.index+1);
+  clearSlidePageError();
+  document.getElementById('slide-total').textContent='/ '+view.groups.length+' 張';
+  document.getElementById('slide-editor-count').textContent='第 '+(view.index+1)+' 張｜'+(group.r+1)+'排 '+ZONE_NAMES[group.z]+'區';
   document.getElementById('slide-editor-prev').disabled=view.index===0;
   document.getElementById('slide-editor-next').disabled=view.index===view.groups.length-1;
   const holder=document.getElementById('slide-editor-rows');holder.textContent='';
@@ -3052,7 +3085,38 @@ async function updateSlideEditorPreview(){
   const html=await editorSlideHtml(group,slideHtml,view.date);
   if(slideEditor===view && view.previewRequest===request) holder.innerHTML=html;
 }
-function turnSlideEditor(step){if(!slideEditor)return;slideEditor.index+=step;renderAwardSlideEditor();}
+const slidePage=document.getElementById('slide-page');
+const slidePageError=document.getElementById('slide-page-error');
+function clearSlidePageError(){
+  slidePageError.hidden=true;
+  slidePage.removeAttribute('aria-invalid');
+}
+function goToSlide(page){
+  if(!slideEditor || !Number.isInteger(page) || page<1 || page>slideEditor.groups.length) return;
+  slideEditor.index=page-1;
+  renderAwardSlideEditor();
+}
+function turnSlideEditor(step){
+  if(slideEditor) goToSlide(slideEditor.index+1+step);
+}
+slidePage.addEventListener('focus',()=>slidePage.select());
+slidePage.addEventListener('input',clearSlidePageError);
+document.getElementById('slide-jump-form').addEventListener('submit',event=>{
+  event.preventDefault();
+  if(!slideEditor) return;
+  const value=slidePage.value.normalize('NFKC').trim();
+  const page=Number(value);
+  if(!/^\d+$/.test(value) || page<1 || page>slideEditor.groups.length){
+    slidePageError.textContent='請輸入 1 到 '+slideEditor.groups.length+' 之間的整數頁碼。';
+    slidePageError.hidden=false;
+    slidePage.setAttribute('aria-invalid','true');
+    slidePage.focus();
+    slidePage.select();
+    return;
+  }
+  slidePage.blur();
+  goToSlide(page);
+});
 async function saveAwardSlideEditor(){
   if(!slideEditor||currentDate!==slideEditor.date||!canWrite()){showToast('場次或登入狀態已變更，請重新開啟');return;}
   const view=slideEditor,updates={},changes=[];
